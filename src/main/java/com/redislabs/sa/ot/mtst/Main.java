@@ -5,6 +5,7 @@ import com.redislabs.sa.ot.util.PropertyFileFetcher;
 import redis.clients.jedis.*;
 import redis.clients.jedis.exceptions.JedisConnectionException;
 import redis.clients.jedis.search.*;
+import redis.clients.jedis.search.aggr.*;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -45,12 +46,13 @@ public class Main {
     static String queryStringsPropFileName = "idxa_zew_eventsQueryStrings.properties";
     static String simpleReturnFieldsPropFileName = "idxa_zew_eventsSimpleReturnFields.properties";
     static String aliasedReturnFieldsPropFileName = "idxa_zew_eventsAliasedReturnFields.properties";
-    static String PERFORMANCE_TEST_THREAD_COUNTER = "PERFORMANCE_TEST_THREAD_COUNTER"+System.nanoTime();
-    static String ALL_RESULTS_SORTED_SET="allresults"+System.nanoTime();
+    static long performanceKeysTTL = 60*60*24; // keys used in perf tests last 24 hours unless deleted by new test or user
+    static String PERFORMANCE_TEST_THREAD_COUNTER = "com.redislabs.sa.ot.mtst:PERFORMANCE_TEST_THREAD_COUNTER"+System.nanoTime();
+    static String ALL_RESULTS_SORTED_SET="com.redislabs.sa.ot.mtst:allresults:Z:"+System.nanoTime();
     static String INDEX_ALIAS_NAME = "idxa_zew_events";
     static long systemTestStartTime = System.currentTimeMillis();
     private static boolean multiValueSearch = false;
-    public static int dialectVersion = 2;//Dialect 3 is needed for complete multivalue results
+    public static int dialectVersion = 2;//Dialect 3 is needed for complete multi-value results
     public static int queryCountPerThread = 100;
     static JedisConnectionHelper connectionHelper = null;
 
@@ -66,14 +68,18 @@ public class Main {
         int limitSize = 1000;
         int numberOfThreads = 100;
         int pauseBetweenThreads = 100;//milliseconds
+        int connectionPoolMaxIdle=1;//default of 1 leans into reliable connections
         boolean useSSL = false;
         String caCertPath = "";
         String caCertPassword = "";
         String userCertPath = "";
         String userCertPassword = "";
         int maxConnections = 1000; // overridable...
+        boolean useAggregateQueries = false;
+        boolean useFTQueries =true;
         ArrayList<String> argList =null;
-        ArrayList<SearchTest> testers = new ArrayList<>();
+
+        ArrayList<RedisSearchTestBase> searchTesters = new ArrayList<>();
         ArrayList<String> searchQueries = null;
 
         if(args.length>0){
@@ -96,7 +102,7 @@ public class Main {
             if(argList.contains("--host")){
                 int argIndex = argList.indexOf("--host");
                 host = argList.get(argIndex+1);
-                System.out.println("loading custom --host == "+host1);
+                System.out.println("loading custom --host == "+host);
             }
             if(argList.contains("--host1")){
                 int argIndex = argList.indexOf("--host1");
@@ -138,6 +144,11 @@ public class Main {
                 limitSize = Integer.parseInt(argList.get(argIndex+1));
                 System.out.println("loading custom --limitsize == "+limitSize);
             }
+            if(argList.contains("--maxidleconnections")){
+                int argIndex = argList.indexOf("--maxidleconnections");
+                connectionPoolMaxIdle = Integer.parseInt(argList.get(argIndex+1));
+                System.out.println("loading custom --maxidleconnections == "+connectionPoolMaxIdle);
+            }
             if(argList.contains("--username")){
                 int argIndex = argList.indexOf("--username");
                 userName = argList.get(argIndex+1);
@@ -162,6 +173,16 @@ public class Main {
                 int argIndex = argList.indexOf("--querystringspropfilename");
                 queryStringsPropFileName = argList.get(argIndex + 1);
                 System.out.println("loading custom --querystringspropfilename == "+queryStringsPropFileName);
+            }
+            if (argList.contains("--testaggregation")) {
+                int argIndex = argList.indexOf("--testaggregation");
+                useAggregateQueries = Boolean.parseBoolean(argList.get(argIndex + 1));
+                System.out.println("loading custom --testaggregation == " + useAggregateQueries);
+            }
+            if (argList.contains("--testft")) {
+                int argIndex = argList.indexOf("--testft");
+                useFTQueries = Boolean.parseBoolean(argList.get(argIndex + 1));
+                System.out.println("loading custom --testft == " + useFTQueries);
             }
             if (argList.contains("--usessl")) {
                 int argIndex = argList.indexOf("--usessl");
@@ -190,7 +211,8 @@ public class Main {
             }
         }
         //now that we have the (possibly) new properties files assigned to their variables...
-        searchQueries = loadSearchQueries();
+        searchQueries = loadFTSearchQueries();
+
         JedisConnectionHelperSettings settings = new JedisConnectionHelperSettings();
         settings.setRedisHost(host);
         settings.setRedisPort(port);
@@ -204,7 +226,7 @@ public class Main {
         settings.setConnectionTimeoutMillis(120000);
         settings.setNumberOfMinutesForWaitDuration(1);
         settings.setNumTestsPerEvictionRun(10);
-        settings.setPoolMaxIdle(1); //this means less stale connections
+        settings.setPoolMaxIdle(connectionPoolMaxIdle); //Set to '1'  means less stale connections, but slowdowns
         settings.setPoolMinIdle(0);
         settings.setRequestTimeoutMillis(12000);
         settings.setTestOnReturn(false); // if idle, they will be mostly removed anyway
@@ -245,23 +267,39 @@ public class Main {
                 choice=uri2;
             }
             System.out.println("Connecting to "+choice.toString());
-            SearchTest test = new SearchTest();
-            test.setIndexAliasName(INDEX_ALIAS_NAME);
-            test.setTestInstanceID("#"+(x+1));
-            test.setJedisConnectionBootstrapper(settings);
-            test.setConnectionHelper(connectionHelper);
-            test.setNumberOfResultsLimit(limitSize);
-            test.setTimesToQuery(queryCountPerThread);
-            test.setMillisecondPauseBetweenQueryExecutions((pauseBetweenThreads*2)+(limitSize/10)); // this seems reasonable to me as clients getting large results back will take more time to process them before issuing new queries- adjust if you need to
-            test.setSearchQueries(searchQueries);
-            test.init(); // get jedis connection for the thread and specify query params
-            testers.add(test);
+            if(useAggregateQueries) {
+                AggregateSearchTest agTest = new AggregateSearchTest();
+                agTest.setIndexAliasName(INDEX_ALIAS_NAME);
+                agTest.setTestInstanceID("#" + (x + 1));
+                agTest.setJedisConnectionBootstrapper(settings);
+                agTest.setConnectionHelper(connectionHelper);
+                agTest.setNumberOfResultsLimit(limitSize);
+                agTest.setTimesToQuery(queryCountPerThread);
+                agTest.setMillisecondPauseBetweenQueryExecutions((pauseBetweenThreads * 2) + (limitSize / 10)); // this seems reasonable to me as clients getting large results back will take more time to process them before issuing new queries- adjust if you need to
+                // FIXME: This next line should be about aggregation (the agg query is fixed for now):
+                // agTest.setSearchQueries(searchQueries);
+                agTest.init(); // get jedis connection for the thread and specify query params
+                searchTesters.add(agTest);
+            }
+            if(useFTQueries) {
+                FTSearchTest test = new FTSearchTest();
+                test.setIndexAliasName(INDEX_ALIAS_NAME);
+                test.setTestInstanceID("#" + (x + 1));
+                test.setJedisConnectionBootstrapper(settings);
+                test.setConnectionHelper(connectionHelper);
+                test.setNumberOfResultsLimit(limitSize);
+                test.setTimesToQuery(queryCountPerThread);
+                test.setMillisecondPauseBetweenQueryExecutions((pauseBetweenThreads * 2) + (limitSize / 10)); // this seems reasonable to me as clients getting large results back will take more time to process them before issuing new queries- adjust if you need to
+                test.setSearchQueries(searchQueries);
+                test.init(); // get jedis connection for the thread and specify query params
+                searchTesters.add(test);
+            }
         }
-        for(SearchTest test:testers){
+        for(RedisSearchTestBase searchTest:searchTesters){
             try {
                 Thread.sleep(pauseBetweenThreads);
             }catch(Throwable t){}
-            Thread t = new Thread(test);
+            Thread t = new Thread(searchTest);
             t.start();
         }
         System.out.println("\nEach thread will execute queries using some or all of the following filters: (selected at random each time a thread fires a query)");
@@ -269,9 +307,9 @@ public class Main {
             System.out.println(q);
         }
         //wait to determine test has ended before getting results:
-        waitForCompletion(false,settings,testers.size());
+        waitForCompletion(false,settings,searchTesters.size());
 
-        for(SearchTest test:testers){
+        for(RedisSearchTestBase test:searchTesters){
             Pipeline jedisPipeline = connectionHelper.getPipeline();
             ArrayList<AtomicLong> numericResults = test.getPerfTestNumericResults();
             ArrayList<String> stringResults = test.getPerfTestResults();
@@ -286,7 +324,7 @@ public class Main {
             }
             jedisPipeline.sync();
             avgDuration = totalMilliseconds/numericResults.size();
-            System.out.println(threadId+" executed "+numericResults.size()+" queries");
+            //System.out.println(threadId+" executed "+numericResults.size()+" queries");
             System.out.println(threadId+" avg execution time (milliseconds) was: "+avgDuration);
             if(totalMilliseconds>1000) {
                 System.out.println(threadId + " total execution time (seconds) was: " + totalMilliseconds / 1000);
@@ -314,6 +352,8 @@ public class Main {
         System.out.println("95th percentile: "+jedis.zrange(ALL_RESULTS_SORTED_SET,millis95Index,millis95Index));
         System.out.println("Highest Recorded roundtrip: "+jedis.zrange(ALL_RESULTS_SORTED_SET,(totalResultsCaptured-1),(totalResultsCaptured-1)));
         System.out.println("\n\t"+jedis.get("throughputEstimateStatement"));
+        System.out.println("\nFull results are available in this key in your Redis database: "+ALL_RESULTS_SORTED_SET);
+        jedis.expire(ALL_RESULTS_SORTED_SET,Main.performanceKeysTTL);
         System.out.println("\nPlease check the --> slowlog <-- on your Redis database to determine if any slowness is serverside or driven by client or network limits\n\n");
     }
 
@@ -355,7 +395,10 @@ public class Main {
                 if(jedis.exists(PERFORMANCE_TEST_THREAD_COUNTER)) {
                     int threadsCompleted = Integer.parseInt(jedis.get(PERFORMANCE_TEST_THREAD_COUNTER));
                     if(threadsCompleted>0) {
-                        System.out.println("\nIt's been "+(System.currentTimeMillis()-systemTestStartTime)+" milliseconds since this program launched and RESULTS SO FAR -->>  \n" + threadsCompleted + " threads have completed their processing...");
+                        System.out.println("\nIt's been "
+                                +(System.currentTimeMillis()-systemTestStartTime)
+                                +" milliseconds since this program launched and RESULTS SO FAR -->>  \n"
+                                + threadsCompleted + " threads have completed their processing...");
                     }else{
                         System.out.print(".");
                     }
@@ -375,20 +418,17 @@ public class Main {
      * if specified in the file pointed to by teh argument:  --querystringspropfilename
      * @return
      */
-    static ArrayList<String> loadSearchQueries(){
+    static ArrayList<String> loadFTSearchQueries(){
         Properties p = PropertyFileFetcher.loadProps(Main.queryStringsPropFileName);
         ArrayList<String> queries = new ArrayList<>();
         for(String s : p.stringPropertyNames()) {
             queries.add(p.getProperty(s));
-        /*queries.add("@days:{Sat} @days:{Sun} @times:{09*} -@location:('House') ");
-        queries.add("@contact_name:(Jo* Hu*)");
-        queries.add("@cost:[-inf 5.00]");*/
         }
         return queries;
     }
 }
 
-class SearchTest implements Runnable{
+abstract class RedisSearchTestBase implements Runnable{
     JedisConnectionHelperSettings bootStrapper = null;
     JedisConnectionHelper connectionHelper = null;
     ArrayList<String> searchQueries = null;
@@ -437,6 +477,198 @@ class SearchTest implements Runnable{
         this.timesToQuery = timesToQuery;
     }
 
+    @Override
+    public void run() {
+        for(int x=0;x<timesToQuery;x++){
+            try {
+                Thread.sleep(millisecondPauseBetweenQueryExecutions);
+                executeDynamicallyLoadedQuery();
+            }catch(InterruptedException ie){ie.getMessage();}
+        }
+        pool.incr(Main.PERFORMANCE_TEST_THREAD_COUNTER);
+        pool.expire(Main.PERFORMANCE_TEST_THREAD_COUNTER,Main.performanceKeysTTL);//100 minutes max duration
+        System.out.println(this.getClass()+" ThreadID: "+testInstanceID+" COMPLETED TEST RUN OF: "+timesToQuery+" QUERIES.");
+        //System.out.println("PERFORMANCE_TEST_THREAD_COUNTER now equals: "+pool.get(Main.PERFORMANCE_TEST_THREAD_COUNTER));
+    }
+
+    public abstract void executeDynamicallyLoadedQuery();
+
+    public ArrayList<String> getPerfTestResults(){
+        return perfTestResults;
+    }
+    public ArrayList<AtomicLong> getPerfTestNumericResults(){
+        return perfTestNumericResults;
+    }
+
+}
+
+//FIXME: this new class is designed to satisfy Aggregate Queries (class needs completion)
+class AggregateSearchTest extends RedisSearchTestBase {
+    //
+    // This is where the dynamic loading of result attributes to be extracted from the search queries happens
+    // FIXME: when we have aggregate query-feeding properties files available they will get loaded in this method:
+    // It utilizes the default files idxa_zew_eventsSimpleReturnFields.properties and idxa_zew_eventsAliasedReturnFields.properties
+    // unless alternative files are specified using the:
+    // --simplereturnfieldspropfilename
+    // and
+    // --aliasedreturnfieldspropfilename
+    // command line arguments
+    //
+    public void init(){
+        pool = connectionHelper.getPooledJedis();
+        if(showSearchIndexInfo){
+            System.out.println("SEARCH_INDEX_INFO: \n\n"+pool.ftInfo(indexAliasName)+"\n\n");
+            showSearchIndexInfo=false; // only show it once across all threads
+        }
+        if(needToLoadFields){
+            //This will be where agg queries/args/etc are loaded:
+            Properties simpleFields = PropertyFileFetcher.loadProps(Main.simpleReturnFieldsPropFileName);
+            for(String f : simpleFields.stringPropertyNames()){
+                fieldsReturned.add(FieldName.of(simpleFields.getProperty(f)));
+            }
+            Properties aliasedFields = PropertyFileFetcher.loadProps(Main.aliasedReturnFieldsPropFileName);
+
+            for(String f : aliasedFields.stringPropertyNames()){
+                fieldsReturned.add(FieldName.of(aliasedFields.getProperty(f).split(":")[0]).as(aliasedFields.getProperty(f).split(":")[1]));
+            }
+            needToLoadFields=false;
+        }
+    }
+
+    //
+     //This method shows some example aggregate queries expecting the Zewtopia JSON events dataset
+     //I leave it here commented out
+     //to showcase the structure of building such a query programmatically
+     //It would not normally be part of the execution flow for this solution, as
+     //loading dynamic query params is a major feature of this program
+    //
+    public void executeDynamicallyLoadedQuery(){
+         // aggregation query
+         //components of an aggregate Query are:
+
+         ArrayList<String> groupByFields = new ArrayList<>();
+         groupByFields.add("@cost");
+         groupByFields.add("@location");
+         groupByFields.add("@event_name");
+         ArrayList<Reducer> reducerCollection = new ArrayList<>();
+         reducerCollection.add(Reducers.count().as("event_match_count"));
+         String queryGuts = "@event_name:Petting @cost:[1.00 +inf] " +
+                 "@location:Gorilla @location:East -@days:{Tue Wed Thu}";
+         AggregationBuilder builder = new AggregationBuilder(queryGuts)
+                 .groupBy(groupByFields,reducerCollection).filter("@cost <= 9").dialect(Main.dialectVersion);
+         long startTime = System.currentTimeMillis();
+
+         AggregationResult ar = pool.ftAggregate(Main.INDEX_ALIAS_NAME,builder);
+
+         //Another way to organize the components might be:
+         //1. search fields and arguments ex: @city:(Sain*) -@state_or_province:(QC)
+
+         //String searchFieldsAndArgs = "@city:(Sain*) -@state_or_province:(QC)";
+         //2. calculated (applied) fields and arguments ex:
+         //AggregationBuilder ab = new AggregationBuilder("hello")
+         //        .apply("@price/1000", "k")
+         //        .groupBy("@state", Reducers.avg("@k").as("avgprice"))
+         //        .filter("@avgprice>=2")
+         //        .sortBy(10, SortedField.asc("@state"));
+
+         //int queryIndex = (int) (System.currentTimeMillis()%aggregateQueries.size());
+         //String query = aggregateQueries.get(queryIndex);
+         //AggregationResult ar = pool.ftAggregate("item-index", ab);
+         //List<Map<String, Object>> s = ar.getResults();
+         /*returnFields(
+         FieldName.of("location"), // only a single value exists in a document
+         FieldName.of("$.times.*.civilian").as("first_event_time"), // only returning 1st time in array due to use of *
+         FieldName.of("$.days").as("days"), // multiple days may be returned
+         FieldName.of("$.responsible-parties.hosts.[*].email").as("contact_email"), // Returning the first email only even though there could be more
+         FieldName.of("$.responsible-parties.hosts.[*].phone").as("contact_phone"), // Returning the first phone only even though there could be more
+         FieldName.of("event_name"), // only a single value exists in a document
+         FieldName.of("$.times[*].military").as("military1"), // only returning 1st time in array due to use of *
+         FieldName.of("$.description")
+         ).limit(0,numberOfResultsLimit).dialect(Main.dialectVersion)
+         );
+         */
+         long duration = (System.currentTimeMillis()-startTime);
+         perfTestResults.add(testInstanceID+": executed aggregate query: "+queryGuts+" (with "+ar.getTotalResults()+" results and limit size of "+numberOfResultsLimit+") Execution took: "+duration+" milliseconds");
+         perfTestNumericResults.add(new AtomicLong(duration));
+     }
+
+    //default constructor initializes the object
+    public AggregateSearchTest(){
+        super();
+    }
+
+    /**
+     * This is the method normally used when running this program
+     * It leverages the dynamic loading of search parameters which are defined in two possible properties files
+
+    void executeQueryLoadedReturnFields(){
+        long startTime = System.currentTimeMillis();
+        int queryIndex = (int) (System.nanoTime()%aggregateQueries.size());
+        String query = aggregateQueries.get(queryIndex);
+        FieldName[] returnFieldsArg = new FieldName[fieldsReturned.size()];
+        int counter = 0;
+        for (Iterator<FieldName> it = fieldsReturned.iterator(); it.hasNext(); ) {
+            returnFieldsArg[counter] =  it.next();
+            counter++;
+        }
+        SearchResult result = null;
+        try {
+            result = pool.ftSearch(indexAliasName, new Query(query)
+                    .returnFields(returnFieldsArg)
+                    .limit(0, numberOfResultsLimit)
+                    .dialect(Main.dialectVersion));
+        }catch(Exception exception) {
+            long timeOfException=System.currentTimeMillis();
+            String message = "";
+            System.out.println("\nexecuteQueryLoadedReturnFields() Bad thing Happened: client time (millis) is: "+timeOfException+" "+exception.getMessage());
+            boolean brokenConnection = true;
+            while(brokenConnection){ // loop forever until connectionHelper gives pool with good connection:
+                long dbsize = 0;
+                this.connectionHelper = new JedisConnectionHelper(bootStrapper);
+                this.pool  = connectionHelper.getPooledJedis();
+                try{
+                    Thread.sleep(10);
+                    dbsize = pool.dbSize();
+                }catch(Throwable t){
+                    //do nothing
+                }
+                if(dbsize>0){
+                    brokenConnection=false;
+                }
+            }
+            System.out.println("\nexecuteQueryLoadedReturnFields() Good thing Happened: client time (millis) is: "+System.currentTimeMillis());
+            System.out.println("\n\tThis Thread was unable to query Redis for "+(System.currentTimeMillis()-timeOfException)+" milliseconds");
+            result = pool.ftSearch(indexAliasName, new Query(query)
+                    .returnFields(returnFieldsArg)
+                    .limit(0, numberOfResultsLimit)
+                    .dialect(Main.dialectVersion));
+        }
+        if(showSample) {
+            //testing query results:
+            System.out.println("queryArgs == "+query);
+            System.out.println("returnFieldsArgs[0] == "+returnFieldsArg[0]);
+            String output="\nNo Results returned";
+            if(result.getTotalResults()>0) {
+                output = "sample matching document returned: \n" + result.getDocuments().get(0).getId();
+
+                for (Map.Entry<String, Object> e : result.getDocuments().get(0).getProperties()) {
+                    output += "\n" + e.getKey() + " " + e.getValue();
+                }
+            }
+            System.out.println("\n"+result.getTotalResults() + " results matched -- " + output);
+            showSample=false;
+        }
+
+        long duration = (System.currentTimeMillis()-startTime);
+        perfTestResults.add(testInstanceID+": executed query: "+query+" (with "+result.getTotalResults()+" results and limit size of "+numberOfResultsLimit+") Execution took: "+duration+" milliseconds");
+        perfTestNumericResults.add(new AtomicLong(duration));
+    }
+    */
+
+}
+
+class FTSearchTest extends RedisSearchTestBase{
+
     /**
      * This is where the dynamic loading of result attributes to be extracted from the search queries happens
      * It utilizes the default files idxa_zew_eventsSimpleReturnFields.properties and idxa_zew_eventsAliasedReturnFields.properties
@@ -465,9 +697,124 @@ class SearchTest implements Runnable{
             needToLoadFields=false;
         }
     }
+    /**
+     * This is the method normally used when running this program
+     * It leverages the dynamic loading of search parameters which are defined in two possible properties files
+     */
+    public void executeDynamicallyLoadedQuery(){
+        long startTime = System.currentTimeMillis();
+        int queryIndex = (int) (System.nanoTime()%searchQueries.size());
+        String query = searchQueries.get(queryIndex);
+        FieldName[] returnFieldsArg = new FieldName[fieldsReturned.size()];
+        int counter = 0;
+        for (Iterator<FieldName> it = fieldsReturned.iterator(); it.hasNext(); ) {
+            returnFieldsArg[counter] =  it.next();
+            counter++;
+        }
+        SearchResult result = null;
+        try {
+            result = pool.ftSearch(indexAliasName, new Query(query)
+                    .returnFields(returnFieldsArg)
+                    .limit(0, numberOfResultsLimit)
+                    .dialect(Main.dialectVersion));
+        }catch(Exception exception) {
+            long timeOfException=System.currentTimeMillis();
+            String message = "";
+            System.out.println("\n"+this.getClass()+"\texecuteQueryLoadedReturnFields() Bad thing Happened: client time (millis) is: "+timeOfException+" "+exception.getMessage()+"\trelated Query:   "+query);
+            boolean brokenConnection = true;
+            while(brokenConnection){ // loop forever until connectionHelper gives pool with good connection:
+                long dbsize = 0;
+                this.connectionHelper = new JedisConnectionHelper(bootStrapper);
+                this.pool  = connectionHelper.getPooledJedis();
+                try{
+                    Thread.sleep(10);
+                    dbsize = pool.dbSize();
+                }catch(Throwable t){
+                    /*do nothing*/
+                }
+                if(dbsize>0){
+                    brokenConnection=false;
+                }
+            }
+            System.out.println("\nexecuteQueryLoadedReturnFields() Good thing Happened: client time (millis) is: "+System.currentTimeMillis());
+            System.out.println("\n\tThis Thread was unable to query Redis for "+(System.currentTimeMillis()-timeOfException)+" milliseconds");
+            result = pool.ftSearch(indexAliasName, new Query(query)
+                    .returnFields(returnFieldsArg)
+                    .limit(0, numberOfResultsLimit)
+                    .dialect(Main.dialectVersion));
+        }
+        if(showSample) {
+            //testing query results:
+            System.out.println("queryArgs == "+query);
+            System.out.println("returnFieldsArgs[0] == "+returnFieldsArg[0]);
+            String output="\nNo Results returned";
+            if(result.getTotalResults()>0) {
+                output = "sample matching document returned: \n" + result.getDocuments().get(0).getId();
+
+                for (Map.Entry<String, Object> e : result.getDocuments().get(0).getProperties()) {
+                    output += "\n" + e.getKey() + " " + e.getValue();
+                }
+            }
+            System.out.println("\n"+result.getTotalResults() + " results matched -- " + output);
+            showSample=false;
+        }
+
+        long duration = (System.currentTimeMillis()-startTime);
+        perfTestResults.add(testInstanceID+": executed query: "+query+" (with "+result.getTotalResults()+" results and limit size of "+numberOfResultsLimit+") Execution took: "+duration+" milliseconds");
+        perfTestNumericResults.add(new AtomicLong(duration));
+    }
 
     //default constructor initializes the object
-    public SearchTest(){
+    public FTSearchTest(){
+        super();
+    }
+/*
+    JedisConnectionHelperSettings bootStrapper = null;
+    JedisConnectionHelper connectionHelper = null;
+    ArrayList<String> searchQueries = null;
+    ArrayList<String> perfTestResults = new ArrayList<>();
+    ArrayList<AtomicLong> perfTestNumericResults = new ArrayList<>();
+    String indexAliasName = "";
+    JedisPooled pool = null;
+    int timesToQuery =1;
+    int numberOfResultsLimit = 100;
+    long millisecondPauseBetweenQueryExecutions = 500;
+    String testInstanceID = "";
+    static boolean needToLoadFields=true;
+    static ArrayList<FieldName> fieldsReturned = new ArrayList<>();
+    boolean showSample = true;
+    static boolean showSearchIndexInfo = true;
+
+    public void setJedisConnectionBootstrapper(JedisConnectionHelperSettings bootStrapper){
+        this.bootStrapper = bootStrapper;
+    }
+
+    public void setMillisecondPauseBetweenQueryExecutions(long millisecondPauseBetweenQueryExecutions){
+        this.millisecondPauseBetweenQueryExecutions = millisecondPauseBetweenQueryExecutions;
+    }
+
+    public void setTestInstanceID(String testInstanceID) {
+        this.testInstanceID = testInstanceID;
+    }
+
+    public void setSearchQueries(ArrayList<String> searchQueries) {
+        this.searchQueries = searchQueries;
+    }
+
+    public void setIndexAliasName(String indexAliasName) {
+        this.indexAliasName = indexAliasName;
+    }
+
+    public void setConnectionHelper(JedisConnectionHelper connectionHelper) {
+        this.connectionHelper = connectionHelper;
+    }
+
+    public void setNumberOfResultsLimit(int numberOfResultsLimit) {
+        this.numberOfResultsLimit = numberOfResultsLimit;
+    }
+
+    public void setTimesToQuery(int timesToQuery) {
+        this.timesToQuery = timesToQuery;
     }
 
     @Override
@@ -518,71 +865,4 @@ class SearchTest implements Runnable{
         perfTestNumericResults.add(duration);
     }
      */
-
-    /**
-     * This is the method normally used when running this program
-     * It leverages the dynamic loading of search parameters which are defined in two possible properties files
-     */
-    void executeQueryLoadedReturnFields(){
-        long startTime = System.currentTimeMillis();
-        int queryIndex = (int) (System.nanoTime()%searchQueries.size());
-        String query = searchQueries.get(queryIndex);
-        FieldName[] returnFieldsArg = new FieldName[fieldsReturned.size()];
-        int counter = 0;
-        for (Iterator<FieldName> it = fieldsReturned.iterator(); it.hasNext(); ) {
-            returnFieldsArg[counter] =  it.next();
-            counter++;
-        }
-        SearchResult result = null;
-        try {
-            result = pool.ftSearch(indexAliasName, new Query(query)
-                    .returnFields(returnFieldsArg)
-                    .limit(0, numberOfResultsLimit)
-                    .dialect(Main.dialectVersion));
-        }catch(Exception exception) {
-            long timeOfException=System.currentTimeMillis();
-            String message = "";
-            System.out.println("\nexecuteQueryLoadedReturnFields() Bad thing Happened: client time (millis) is: "+timeOfException+" "+exception.getMessage());
-            boolean brokenConnection = true;
-            while(brokenConnection){ // loop forever until connectionHelper gives pool with good connection:
-                long dbsize = 0;
-                this.connectionHelper = new JedisConnectionHelper(bootStrapper);
-                this.pool  = connectionHelper.getPooledJedis();
-                try{
-                    Thread.sleep(10);
-                    dbsize = pool.dbSize();
-                }catch(Throwable t){/*do nothing*/}
-                if(dbsize>0){
-                    brokenConnection=false;
-                }
-            }
-            System.out.println("\nexecuteQueryLoadedReturnFields() Good thing Happened: client time (millis) is: "+System.currentTimeMillis());
-            System.out.println("\n\tThis Thread was unable to query Redis for "+(System.currentTimeMillis()-timeOfException)+" milliseconds");
-            result = pool.ftSearch(indexAliasName, new Query(query)
-                    .returnFields(returnFieldsArg)
-                    .limit(0, numberOfResultsLimit)
-                    .dialect(Main.dialectVersion));
-        }
-        if(showSample) {
-            //testing query results:
-            System.out.println("queryArgs == "+query);
-            System.out.println("returnFieldsArgs[0] == "+returnFieldsArg[0]);
-            String output="\nNo Results returned";
-            if(result.getTotalResults()>0) {
-                output = "sample matching document returned: \n" + result.getDocuments().get(0).getId();
-
-                for (Map.Entry<String, Object> e : result.getDocuments().get(0).getProperties()) {
-                    output += "\n" + e.getKey() + " " + e.getValue();
-                }
-            }
-            System.out.println("\n"+result.getTotalResults() + " results matched -- " + output);
-            showSample=false;
-        }
-
-        long duration = (System.currentTimeMillis()-startTime);
-        perfTestResults.add(testInstanceID+": executed query: "+query+" (with "+result.getTotalResults()+" results and limit size of "+numberOfResultsLimit+") Execution took: "+duration+" milliseconds");
-        perfTestNumericResults.add(new AtomicLong(duration));
-    }
-
 }
-

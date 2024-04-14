@@ -1,11 +1,14 @@
 ## Please note this program does not load data into Redis 
 ## It expects you to point it at an existing data set and Search index
-## ALSO PLEASE NOTE IT DOES NOT TEST SEARCH USING AGGREGATION LOGIC
+## ALSO, by default, IT DOES NOT TEST SEARCH USING AGGREGATION LOGIC
+#### You must specify the command line argument: ```--testaggregation true```
+#### You must also specify the aggregation-specific properties file names:
+#### FIXME: ```--aggcorefields```
 
 ### (Performance/Response is measured from a single JVM as it executes several Threads that each perform search queries)
 ## As mentioned - you need to provide data and a search index...
 (In fact, by building your own dataset and defining and supplying an appropriate index as an argument, you can use this code to test against any index and set of data stored in RediSearch)
-### There is a set of LUA scripts provided within the GENERATE_DATA_FOR_idx_eventjsonLuaNotes.txt file included under the resources folder that will generate 500,000 keys and a search index for use with the idx_eventjson*.properties files 
+### There is a set of LUA scripts provided within the GENERATE_DATA_FOR_idx_eventjsonLuaNotes.txt file included under the resources folder that will generate several thousand keys and a search index for use with the idx_eventjson*.properties files 
 
 
 #### This example can piggy back on top of another example that showcases how to write JSON objects into Redis, create an index and query those objects.
@@ -14,15 +17,23 @@ https://github.com/owentechnologist/jsonZewSearch
 
 ### <em>The query filters used in this sample code are Strings found in a file called: ```QueryStrings.properties``` 
 ### Feel free to edit those once you are familiar with the data set 
-### By default, The fields that are marshalled and returned from queries are specified in the properties files called: 
+### By default, The fields that are marshalled and returned from FT.SEARCH queries are specified in the properties files called: 
 ### ```SimpleReturnFields.properties``` and ```AliasedReturnFields.properties```
 You may edit these files or provide your own files and pass the names of those files as args (please see the Main.java for the available args)
 </em>
 
+### If using FT.AGGREGATE The queries are built from details that are specified in the properties files called:
+### ```FIXME.properties``` and ```FIXME2.properties```
+You may edit these files or provide your own files and pass the names of those files as args (please see the Main.java for the available args)
+</em>
+
+
 ## This example allows you to test the impact of several things on performance: 
 ## The primary ones are: 
-### 1. number of threads 
-### 2. size of response (number of documents returned) from redis 
+### 1. number of threads ```--numberofthreads X``` 
+### 2. size of response (number of documents/results returned) from each query ```--limitsize X```
+### 3. size of pool for idle/available connections to Redis ``` --maxidleconnections X```
+
 
 Arguments you can provide include:
 * --host1 (the host address/endpoint of your redis instance hosting search) 
@@ -62,7 +73,7 @@ The justification for this is the larger the result set, the longer a client is 
 
 ## Here is a sample run against the search index created in the JSON example found here:  https://github.com/owentechnologist/jsonZewSearch   
 ``` 
-mvn compile exec:java -Dexec.cleanupDaemonThreads=false -Dexec.args="--host1 192.168.1.20 --port 12000 --idxname idxa_zew_events --querycountperthread 100 --limitsize 50 --numberofthreads 3 --pausebetweenthreads 50  --querystringspropfilename QueryStrings.properties  --simplereturnfieldspropfilename SimpleReturnFields.properties --aliasedreturnfieldspropfilename AliasedReturnFields.properties" 
+mvn compile exec:java -Dexec.cleanupDaemonThreads=false -Dexec.args="--host1 192.168.1.20 --port 12000 --idxname idxa_zew_events --querycountperthread 100 --limitsize 50 --numberofthreads 3 --pausebetweenthreads 50  --querystringspropfilename QueryStrings.properties  --simplereturnfieldspropfilename SimpleReturnFields.properties --aliasedreturnfieldspropfilename AliasedReturnFields.properties --maxidleconnections 3" 
 [INFO] Scanning for projects...
 [INFO] 
 [INFO] -----------------< org.example:multiThreadSearchTest >------------------
@@ -165,13 +176,10 @@ Throughput per second for the executed Search Queries is approximately: 25
 The program will now Tally up the times taken by each query for each Thread and provide a summary.
 
 
-Thread #1 executed 100 queries
 Thread #1 avg execution time (milliseconds) was: 6
 Thread #1 total execution time (milliseconds) was: 651
-Thread #2 executed 100 queries
 Thread #2 avg execution time (milliseconds) was: 6
 Thread #2 total execution time (milliseconds) was: 633
-Thread #3 executed 100 queries
 Thread #3 avg execution time (milliseconds) was: 5
 Thread #3 total execution time (milliseconds) was: 593
 
@@ -187,6 +195,8 @@ Lowest Recorded roundtrip: [Thread #1: executed query: Meerkat MD House East (wi
 Highest Recorded roundtrip: [Thread #1: executed query: @cost:[0.00 0.00] (with 16699 results and limit size of 50) Execution took: 18 milliseconds]
 
         Throughput per second for the executed Search Queries is approximately: 25
+
+Full results are available in this key in your Redis database: com.redislabs.sa.ot.mtst:allresults:Z:97817395378731
 
 Please check the --> slowlog <-- on your Redis database to determine if any slowness is serverside or driven by client or network limits
 

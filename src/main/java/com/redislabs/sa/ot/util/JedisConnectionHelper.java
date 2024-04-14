@@ -1,5 +1,4 @@
 package com.redislabs.sa.ot.util;
-
 import org.apache.commons.pool2.impl.GenericObjectPoolConfig;
 import redis.clients.jedis.*;
 import redis.clients.jedis.providers.PooledConnectionProvider;
@@ -16,10 +15,138 @@ import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 import java.time.Duration;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+
+import redis.clients.jedis.providers.MultiClusterPooledConnectionProvider;
+import redis.clients.jedis.UnifiedJedis;
+import redis.clients.jedis.MultiClusterClientConfig.Builder;
+
 
 public class JedisConnectionHelper {
     final PooledConnectionProvider connectionProvider;
     final JedisPooled jedisPooled;
+    final UnifiedJedis unifiedJedis;
+    //connection establishment
+    static UnifiedJedis initRedisConnection(String[] args){
+        boolean isFailover = false;
+        JedisConnectionHelperSettings settings = new JedisConnectionHelperSettings();
+        JedisConnectionHelperSettings settings2 = null; // in case we are failing over
+
+        ArrayList<String> argList = new ArrayList<>(Arrays.asList(args));
+        if (argList.contains("--host")) {
+            int argIndex = argList.indexOf("--host");
+            settings.setRedisHost(argList.get(argIndex + 1));
+        }
+        if (argList.contains("--port")) {
+            int argIndex = argList.indexOf("--port");
+            settings.setRedisPort(Integer.parseInt(argList.get(argIndex + 1)));
+        }
+        if (argList.contains("--user")) {
+            int argIndex = argList.indexOf("--user");
+            settings.setUserName(argList.get(argIndex + 1));
+        }
+        if (argList.contains("--password")) {
+            int argIndex = argList.indexOf("--password");
+            settings.setPassword(argList.get(argIndex + 1));
+            settings.setUsePassword(true);
+        }
+        if (argList.contains("--usessl")) {
+            int argIndex = argList.indexOf("--usessl");
+            boolean useSSL = Boolean.parseBoolean(argList.get(argIndex + 1));
+            System.out.println("loading custom --usessl == " + useSSL);
+            settings.setUseSSL(useSSL);
+        }
+        if (argList.contains("--cacertpath")) {
+            int argIndex = argList.indexOf("--cacertpath");
+            String caCertPath = argList.get(argIndex + 1);
+            System.out.println("loading custom --cacertpath == " + caCertPath);
+            settings.setCaCertPath(caCertPath);
+        }
+        if (argList.contains("--cacertpassword")) {
+            int argIndex = argList.indexOf("--cacertpassword");
+            String caCertPassword = argList.get(argIndex + 1);
+            System.out.println("loading custom --cacertpassword == " + caCertPassword);
+            settings.setCaCertPassword(caCertPassword);
+        }
+        if (argList.contains("--usercertpath")) {
+            int argIndex = argList.indexOf("--usercertpath");
+            String userCertPath = argList.get(argIndex + 1);
+            System.out.println("loading custom --usercertpath == " + userCertPath);
+            settings.setUserCertPath(userCertPath);
+        }
+        if (argList.contains("--usercertpass")) {
+            int argIndex = argList.indexOf("--usercertpass");
+            String userCertPassword = argList.get(argIndex + 1);
+            System.out.println("loading custom --usercertpass == " + userCertPassword);
+            settings.setUserCertPassword(userCertPassword);
+        }
+        // when turning on failover add --failover true
+        if (argList.contains("--failover")) {
+            int argIndex = argList.indexOf("--failover");
+            isFailover = Boolean.parseBoolean(argList.get(argIndex + 1));
+        }
+        settings.setTestOnBorrow(true);
+        settings.setConnectionTimeoutMillis(120000);
+        settings.setNumberOfMinutesForWaitDuration(1);
+        settings.setNumTestsPerEvictionRun(10);
+        settings.setPoolMaxIdle(1); //this means less stale connections
+        settings.setPoolMinIdle(0);
+        settings.setRequestTimeoutMillis(12000);
+        settings.setTestOnReturn(false); // if idle, they will be mostly removed anyway
+        settings.setTestOnCreate(true);
+
+        if (isFailover){
+            settings2 = new JedisConnectionHelperSettings();
+            if (argList.contains("--host2")) {
+                int argIndex = argList.indexOf("--host2");
+                settings2.setRedisHost(argList.get(argIndex + 1));
+            }
+            if (argList.contains("--port2")) {
+                int argIndex = argList.indexOf("--port2");
+                settings2.setRedisPort(Integer.parseInt(argList.get(argIndex + 1)));
+            }
+            if (argList.contains("--user2")) {
+                int argIndex = argList.indexOf("--user2");
+                settings2.setUserName(argList.get(argIndex + 1));
+            }
+            if (argList.contains("--password2")) {
+                int argIndex = argList.indexOf("--password2");
+                settings2.setPassword(argList.get(argIndex + 1));
+                settings2.setUsePassword(true);
+            }
+            JedisConnectionHelper failoverHelper = null;
+            try{
+                // only use a single connection based on the hostname (not ipaddress) if possible
+                failoverHelper = new JedisConnectionHelper(settings,settings2);
+            }catch(Throwable t){
+                t.printStackTrace();
+                try{
+                    Thread.sleep(4000);
+                }catch(InterruptedException ie){}
+                // give it another go - in case the first attempt was just unlucky:
+                // only use a single connection based on the hostname (not ipaddress) if possible
+                failoverHelper = new JedisConnectionHelper(settings,settings2);
+            }
+            return failoverHelper.getUnifiedJedis();
+        }
+        else {
+            JedisConnectionHelper connectionHelper = null;
+            try{
+                // only use a single connection based on the hostname (not ipaddress) if possible
+                connectionHelper = new JedisConnectionHelper(settings);
+            }catch(Throwable t){
+                t.printStackTrace();
+                try{
+                    Thread.sleep(4000);
+                }catch(InterruptedException ie){}
+                // give it another go - in case the first attempt was just unlucky:
+                // only use a single connection based on the hostname (not ipaddress) if possible
+                connectionHelper = new JedisConnectionHelper(settings);
+            }
+            return (UnifiedJedis) connectionHelper.getPooledJedis();
+        }
+    }
 
     /**
      * Used when you want to send a batch of commands to the Redis Server
@@ -45,6 +172,14 @@ public class JedisConnectionHelper {
      */
     public JedisPooled getPooledJedis(){
         return jedisPooled;
+    }
+
+    /**
+     * Obtain the default object used to perform Redis commands
+     * @return UnifiedJedis
+     */
+    public UnifiedJedis getUnifiedJedis(){
+        return unifiedJedis;
     }
 
     /**
@@ -92,6 +227,41 @@ public class JedisConnectionHelper {
         return sslContext.getSocketFactory();
     }
 
+    public JedisConnectionHelper(JedisConnectionHelperSettings bs, JedisConnectionHelperSettings bs2){
+        System.out.println("Creating JedisConnectionHelper for failover with "+bs+" \nand\n "+bs2);
+        // no SSL yet
+        JedisClientConfig config = null;
+        JedisClientConfig config2 = null;
+        if(bs.isUsePassword()){
+            config = DefaultJedisClientConfig.builder().user(bs.getUserName()).password(bs.getPassword()).build();
+            config2 = DefaultJedisClientConfig.builder().user(bs2.getUserName()).password(bs2.getPassword()).build();
+        }else{
+            config = DefaultJedisClientConfig.builder().user(bs.getUserName()).build();
+            config2 = DefaultJedisClientConfig.builder().user(bs2.getUserName()).build();
+        }
+        redis.clients.jedis.MultiClusterClientConfig.ClusterConfig[] clientConfigs = new redis.clients.jedis.MultiClusterClientConfig.ClusterConfig[2];
+        clientConfigs[0] = new redis.clients.jedis.MultiClusterClientConfig.ClusterConfig(new HostAndPort(bs.getRedisHost(), bs.getRedisPort()), config);
+        clientConfigs[1] = new redis.clients.jedis.MultiClusterClientConfig.ClusterConfig(new HostAndPort(bs2.getRedisHost(), bs2.getRedisPort()), config2);
+
+        Builder builder = new Builder(clientConfigs);
+        builder.circuitBreakerSlidingWindowSize(1);
+        builder.circuitBreakerSlidingWindowMinCalls(1);
+        builder.circuitBreakerFailureRateThreshold(50.0f);
+        builder.retryMaxAttempts(1);
+
+        MultiClusterPooledConnectionProvider provider = new MultiClusterPooledConnectionProvider(builder.build());
+        FailoverReporter reporter = new FailoverReporter();
+        provider.setClusterFailoverPostProcessor(reporter);
+        provider.setActiveMultiClusterIndex(1);
+
+        this.unifiedJedis = new UnifiedJedis(provider);
+
+        this.connectionProvider = null;
+        this.jedisPooled = null;
+    }
+
+
+
     public JedisConnectionHelper(JedisConnectionHelperSettings bs){
         System.out.println("Creating JedisConnectionHelper with "+bs);
         URI uri = buildURI(bs.getRedisHost(), bs.getRedisPort(), bs.getUserName(),bs.getPassword());
@@ -103,29 +273,29 @@ public class JedisConnectionHelper {
             password = password.split("@")[0];
             System.out.println("\n\nUsing user: "+user+" / password l!3*^rs@"+password);
             clientConfig = DefaultJedisClientConfig.builder().user(user).password(password)
-                    .connectionTimeoutMillis(bs.getConnectionTimeoutMillis()).timeoutMillis(bs.getRequestTimeoutMillis()).build(); // timeout and client settings
+                    .connectionTimeoutMillis(bs.getConnectionTimeoutMillis()).socketTimeoutMillis(bs.getRequestTimeoutMillis()).build(); // timeout and client settings
 
         }
         else {
             clientConfig = DefaultJedisClientConfig.builder()
-                    .connectionTimeoutMillis(bs.getConnectionTimeoutMillis()).timeoutMillis(bs.getRequestTimeoutMillis()).build(); // timeout and client settings
+                    .connectionTimeoutMillis(bs.getConnectionTimeoutMillis()).socketTimeoutMillis(bs.getRequestTimeoutMillis()).build(); // timeout and client settings
         }
         if(bs.isUseSSL()){ // manage client-side certificates to allow SSL handshake for connections
             SSLSocketFactory sslFactory = null;
             try{
                 sslFactory = createSslSocketFactory(
-                    bs.getCaCertPath(),
-                    bs.getCaCertPassword(), // use the password you specified for keytool command
-                    bs.getUserCertPath(),
-                    bs.getUserCertPassword() // use the password you specified for openssl command
+                        bs.getCaCertPath(),
+                        bs.getCaCertPassword(), // use the password you specified for keytool command
+                        bs.getUserCertPath(),
+                        bs.getUserCertPassword() // use the password you specified for openssl command
                 );
             }catch(Throwable sslStuff){
                 sslStuff.printStackTrace();
                 System.exit(1);
             }
             clientConfig = DefaultJedisClientConfig.builder().user(bs.getUserName()).password(bs.getPassword())
-                    .connectionTimeoutMillis(bs.getConnectionTimeoutMillis()).timeoutMillis(bs.getRequestTimeoutMillis())
-            .sslSocketFactory(sslFactory) // key/trust details
+                    .connectionTimeoutMillis(bs.getConnectionTimeoutMillis()).socketTimeoutMillis(bs.getRequestTimeoutMillis())
+                    .sslSocketFactory(sslFactory) // key/trust details
                     .ssl(true).build();
         }
         GenericObjectPoolConfig<Connection> poolConfig = new ConnectionPoolConfig();
@@ -142,8 +312,6 @@ public class JedisConnectionHelper {
 
         this.connectionProvider = new PooledConnectionProvider(new ConnectionFactory(address, clientConfig), poolConfig);
         this.jedisPooled = new JedisPooled(connectionProvider);
-        jedisPooled.set("com.redislabs.sa.ot.util.JedisConnectionHelper","test");
-        jedisPooled.del("com.redislabs.sa.ot.util.JedisConnectionHelper");
+        this.unifiedJedis = null;
     }
 }
-

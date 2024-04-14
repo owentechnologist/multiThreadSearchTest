@@ -1,11 +1,11 @@
 package com.redislabs.sa.ot.util;
 
 public class JedisConnectionHelperSettings {
-    private String redisHost = "";
-    private int redisPort = 10000;
+    private String redisHost = "FIXME";
+    private int redisPort = 6379;
     private String userName = "default";
     private String password = "";
-    private int maxConnections = 1000;
+    private int maxConnections = 1;
     private int connectionTimeoutMillis = 2000;
     private int requestTimeoutMillis = 2000;
     private int poolMaxIdle = 500;
@@ -26,8 +26,6 @@ public class JedisConnectionHelperSettings {
     private String caCertPassword = "FIXME";
     private String userCertPath = "./redis-user-keystore.p12";
     private String userCertPassword = "FIXME";
-
-
 
     public String getRedisHost() {
         return redisHost;
