@@ -24,11 +24,13 @@ import redis.clients.jedis.MultiClusterClientConfig.Builder;
 
 
 public class JedisConnectionHelper {
-    final PooledConnectionProvider connectionProvider;
-    final JedisPooled jedisPooled;
-    final UnifiedJedis unifiedJedis;
+    final PooledConnectionProvider connectionProvider;//set only one time
+    final JedisPooled jedisPooled;//set only one time
+    final UnifiedJedis unifiedJedis;//set only one time
+
     //connection establishment
-    static UnifiedJedis initRedisConnection(String[] args){
+    public static UnifiedJedis initRedisConnection(String[] args){
+        System.out.println("\n\tCREATING ConnectionPool to Redis...");
         boolean isFailover = false;
         JedisConnectionHelperSettings settings = new JedisConnectionHelperSettings();
         JedisConnectionHelperSettings settings2 = null; // in case we are failing over
@@ -86,11 +88,18 @@ public class JedisConnectionHelper {
             int argIndex = argList.indexOf("--failover");
             isFailover = Boolean.parseBoolean(argList.get(argIndex + 1));
         }
+        if(argList.contains("--maxidleconnections")){
+            int argIndex = argList.indexOf("--maxidleconnections");
+            settings.setPoolMaxIdle(Integer.parseInt(argList.get(argIndex+1)));
+        }
+        if(argList.contains("--maxconnections")){
+            int argIndex = argList.indexOf("--maxconnections");
+            settings.setMaxConnections(Integer.parseInt(argList.get(argIndex+1)));
+        }
         settings.setTestOnBorrow(true);
         settings.setConnectionTimeoutMillis(120000);
         settings.setNumberOfMinutesForWaitDuration(1);
         settings.setNumTestsPerEvictionRun(10);
-        settings.setPoolMaxIdle(1); //this means less stale connections
         settings.setPoolMinIdle(0);
         settings.setRequestTimeoutMillis(12000);
         settings.setTestOnReturn(false); // if idle, they will be mostly removed anyway
@@ -115,6 +124,22 @@ public class JedisConnectionHelper {
                 settings2.setPassword(argList.get(argIndex + 1));
                 settings2.setUsePassword(true);
             }
+            if(argList.contains("--maxidleconnections")){
+                int argIndex = argList.indexOf("--maxidleconnections");
+                settings2.setPoolMaxIdle(Integer.parseInt(argList.get(argIndex+1)));
+            }
+            if(argList.contains("--maxconnections")){
+                int argIndex = argList.indexOf("--maxconnections");
+                settings2.setMaxConnections(Integer.parseInt(argList.get(argIndex+1)));
+            }
+            settings2.setTestOnBorrow(true);
+            settings2.setConnectionTimeoutMillis(120000);
+            settings2.setNumberOfMinutesForWaitDuration(1);
+            settings2.setNumTestsPerEvictionRun(10);
+            settings2.setPoolMinIdle(0);
+            settings2.setRequestTimeoutMillis(12000);
+            settings2.setTestOnReturn(false); // if idle, they will be mostly removed anyway
+            settings2.setTestOnCreate(true);
             JedisConnectionHelper failoverHelper = null;
             try{
                 // only use a single connection based on the hostname (not ipaddress) if possible

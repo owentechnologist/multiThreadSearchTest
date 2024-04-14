@@ -183,7 +183,7 @@ public class JedisConnectionHelperSettings {
 
     public String toString(){
         return "\nRedisUserName = "+getUserName()+"\nUsePassword = "+isUsePassword()+"\nUseSSL = "+isUseSSL()+ "\nRedisHost = "+getRedisHost()+
-                "\nRedisPort = "+getRedisPort()+"\nMaxConnections = "+getMaxConnections()+
+                "\nRedisPort = "+getRedisPort()+"\nMaxConnections = "+getMaxConnections()+"\nMaxIdleConnections = "+getPoolMaxIdle()+
                 "\nRequestTimeoutMilliseconds = "+getRequestTimeoutMillis()+"\nConnectionTimeOutMilliseconds = "+
                 getConnectionTimeoutMillis();
     }

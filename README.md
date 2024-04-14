@@ -32,8 +32,8 @@ You may edit these files or provide your own files and pass the names of those f
 ## The primary ones are: 
 ### 1. number of threads ```--numberofthreads X``` 
 ### 2. size of response (number of documents/results returned) from each query ```--limitsize X```
-### 3. size of pool for idle/available connections to Redis ``` --maxidleconnections X```
-
+### 3. Max size of pool for idle connections to Redis (defaults to 1 - keep more idle for speed but watch if they get stale) ``` --maxidleconnections X```
+### 4. Size of initial pool for usable connections to Redis (defaults to 1 - should equal or exceed total concurrent thread activity) ```--maxconnections X``` 
 
 Arguments you can provide include:
 * --host1 (the host address/endpoint of your redis instance hosting search) 
@@ -41,7 +41,7 @@ Arguments you can provide include:
 * --port (the port address/endpoint of your redis instance hosting search)
 1. example:  12000 
 * --idxname (the name of the search index or alias you want used during th testing)
-1. example:  idxa_zew_events 
+1. example:  idxa_zew_events  (this will be used to derive properties file names unless they are explicitly provided)
 * --querycountperthread (The number of query executions for each thread to perform ) 
 1. example:  100 
 * --limitsize (The number of rows of results to marshal and return to the calling client from Redis [think pagination] ) 
