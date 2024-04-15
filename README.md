@@ -18,6 +18,8 @@ to never reduce any query
 
 While Redis Search has multiple reducer functions available - There is currently (2024-04-15) no support for other reducers in this project.
 
+#### The ```<index-name>AggSortBy.properties```  file must be present and acorresponding ```<key-num>=```  for each aggregate query found in the other aggregate properties files must exist
+#### The sort value can be blank and if so, no sorting for that query will take place
 
 ### Samples of the above are in the resources folder
 
