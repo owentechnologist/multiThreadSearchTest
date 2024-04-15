@@ -31,9 +31,8 @@ You may edit these files or provide your own files and pass the names of those f
 ## This example allows you to test the impact of several things on performance: 
 ## The primary ones are: 
 ### 1. number of threads ```--numberofthreads X``` 
-### 2. size of response (number of documents/results returned) from each query ```--limitsize X```
-### 3. Max size of pool for idle connections to Redis (defaults to 1 - keep more idle for speed but watch if they get stale) ``` --maxidleconnections X```
-### 4. Size of initial pool for usable connections to Redis (defaults to 1 - should equal or exceed total concurrent thread activity) ```--maxconnections X``` 
+### 2. size of response (number of documents/results returned from ft.search) from each query ```--limitsize X```
+### 3. Size of initial pool for usable connections to Redis (defaults to 1 - should equal or exceed total concurrent thread activity) ```--maxconnections X``` 
 
 Arguments you can provide include:
 * --host1 (the host address/endpoint of your redis instance hosting search) 
@@ -59,7 +58,7 @@ Arguments you can provide include:
 ### To invoke this class use maven like this:
 
 ```
-mvn compile exec:java -Dexec.cleanupDaemonThreads=false -Dexec.args="--host1 192.168.1.21 --port 12000 --username applicationA --password "secretpass" --idxname idxa_zew_events --querycountperthread 10 --limitsize 50 --numberofthreads 20 pausebetweenthreads 50"
+mvn compile exec:java -Dexec.cleanupDaemonThreads=false -Dexec.args="--host whatahost.southcentralus.redisenterprise.cache.azure.net --password Vakhcpassword= --port 10000 --idxname idxa_zew_events --querycountperthread 10 --limitsize 1000 --numberofthreads 10 --pausebetweenthreads 50 --testaggregation true --testft true --maxidleconnections 10 --maxconnections 10"
 ```
 
 Or if you have no user password to worry about:

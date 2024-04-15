@@ -4,8 +4,8 @@ import com.redislabs.sa.ot.util.PropertyFileFetcher;
 import redis.clients.jedis.*;
 import redis.clients.jedis.exceptions.JedisConnectionException;
 import redis.clients.jedis.search.*;
+import redis.clients.jedis.search.FieldName;
 import redis.clients.jedis.search.aggr.*;
-
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 
@@ -55,6 +55,7 @@ public class Main {
     static long performanceKeysTTL = 60*60*24; // keys used in perf tests last 24 hours unless deleted by new test or user
     static String ftQueryStringsPropFileName = "idxa_zew_eventsQueryStrings.properties";
     static String agQueryStringsPropFileName = "idxa_zew_eventsAggQueryStrings.properties";
+    static String aggQueryGroupByPropFileName = "idxa_zew_eventsAggGroupBy.properties";
 
     public static void main(String[] args){
 
@@ -76,6 +77,8 @@ public class Main {
                 int argIndex = argList.indexOf("--idxname");
                 INDEX_ALIAS_NAME = argList.get(argIndex+1);
                 System.out.println("loading custom --idxname == "+INDEX_ALIAS_NAME);
+                agQueryStringsPropFileName = INDEX_ALIAS_NAME+"AggQueryStrings.properties";
+                aggQueryGroupByPropFileName = INDEX_ALIAS_NAME+"AggGroupBy.properties";
                 ftQueryStringsPropFileName = INDEX_ALIAS_NAME+"QueryStrings.properties";
                 simpleReturnFieldsPropFileName = INDEX_ALIAS_NAME+"SimpleReturnFields.properties";
                 aliasedReturnFieldsPropFileName = INDEX_ALIAS_NAME+"AliasedReturnFields.properties";
@@ -107,7 +110,6 @@ public class Main {
                 limitSize = Integer.parseInt(argList.get(argIndex+1));
                 System.out.println("loading custom --limitsize == "+limitSize);
             }
-
             if(argList.contains("--aggquerystringspropfilename")){
                 int argIndex = argList.indexOf("--aggquerystringspropfilename");
                 Main.agQueryStringsPropFileName = argList.get(argIndex + 1);
@@ -165,8 +167,8 @@ public class Main {
                 agTest.setTimesToQuery(queryCountPerThread);
                 agTest.setMillisecondPauseBetweenQueryExecutions((pauseBetweenThreads * 2) + (limitSize / 10)); // this seems reasonable to me as clients getting large results back will take more time to process them before issuing new queries- adjust if you need to
                 // FIXME: This next line should be about aggregation (the agg query is fixed for now):
-                // agTest.setSearchQueries(ftSearchQueries);
-                agTest.init(); // get jedis connection for the thread and specify query params
+                agTest.setSearchQueries(aggSearchQueries);
+                agTest.init(); // specify groupby query params
                 searchTesters.add(agTest);
             }
             if(useFTQueries) {
@@ -178,7 +180,7 @@ public class Main {
                 test.setTimesToQuery(queryCountPerThread);
                 test.setMillisecondPauseBetweenQueryExecutions((pauseBetweenThreads * 2) + (limitSize / 10)); // this seems reasonable to me as clients getting large results back will take more time to process them before issuing new queries- adjust if you need to
                 test.setSearchQueries(ftSearchQueries);
-                test.init(); // get jedis connection for the thread and specify query params
+                test.init(); // specify query params
                 searchTesters.add(test);
             }
         }
@@ -190,9 +192,11 @@ public class Main {
             t.start();
         }
         System.out.println("\nEach thread will execute queries using some or all of the following filters: (selected at random each time a thread fires a query)");
-        /*for(String q: ftSearchQueries){
+        /*
+        for(String q: ftSearchQueries){
             System.out.println(q);
-        }*/
+        }
+        */
         //wait to determine test has ended before getting results:
         waitForCompletion(false,jedisPooled,searchTesters.size());
 
@@ -247,11 +251,12 @@ public class Main {
 
     /**
      * This method loads the search query parameters as defined in the aggregate query file idxa_zew_eventsAggQueryStrings.properties or
+     * the derived file when an index_name is specified as a command line arg or...
      * if specified in the file pointed to by the argument:  --aggquerystringspropfilename
      * @return ArrayList of AggregateQueries to use in test
      */
     private static ArrayList<String> loadAggSearchQueries() {
-        Properties p = PropertyFileFetcher.loadProps(Main.ftQueryStringsPropFileName);
+        Properties p = PropertyFileFetcher.loadProps(Main.agQueryStringsPropFileName);
         ArrayList<String> queries = new ArrayList<>();
         for(String s : p.stringPropertyNames()) {
             queries.add(p.getProperty(s));
@@ -330,7 +335,9 @@ abstract class RedisSearchTestBase implements Runnable{
     long millisecondPauseBetweenQueryExecutions = 500;
     String testInstanceID = "";
     static boolean needToLoadFields=true;
+    static boolean needToLoadGroupByFields=true;
     static ArrayList<FieldName> fieldsReturned = new ArrayList<>();
+    static ArrayList<String> groupByList = new ArrayList<>();
     boolean showSample = true;
     static boolean showSearchIndexInfo = true;
 
@@ -376,6 +383,7 @@ abstract class RedisSearchTestBase implements Runnable{
         //System.out.println("PERFORMANCE_TEST_THREAD_COUNTER now equals: "+pool.get(Main.PERFORMANCE_TEST_THREAD_COUNTER));
     }
 
+    public abstract void init();
     public abstract void executeDynamicallyLoadedQuery();
 
     public ArrayList<String> getPerfTestResults(){
@@ -389,14 +397,20 @@ abstract class RedisSearchTestBase implements Runnable{
 
 //FIXME: this new class is designed to satisfy Aggregate Queries (class needs completion)
 class AggregateSearchTest extends RedisSearchTestBase {
+    boolean useReducer=false;
     //
     // This is where the dynamic loading of result attributes to be extracted from the search queries happens
     // FIXME: when we have aggregate query-feeding properties files available they will get loaded in this method:
+    //Initially all base queries will be converted to a simple count outcome that matches the supplied filters
+    // in the base query from <IDX_NAME>AggQueryStrings.properties
+    //Perhaps in the future additional options will be specified for group by, filter
     // It utilizes the default files idxa_zew_eventsSimpleReturnFields.properties and idxa_zew_eventsAliasedReturnFields.properties
     // unless alternative files are specified using the:
-    // --simplereturnfieldspropfilename
+    // --groupbyfieldspropfilename
     // and
-    // --aliasedreturnfieldspropfilename
+    // --filterfieldspropfilename
+    // and
+    // --sortbyfieldspropfilename
     // command line arguments
     //
     public void init(){
@@ -404,18 +418,13 @@ class AggregateSearchTest extends RedisSearchTestBase {
             System.out.println("SEARCH_INDEX_INFO: \n\n"+jedisPooled.ftInfo(indexAliasName)+"\n\n");
             showSearchIndexInfo=false; // only show it once across all threads
         }
-        if(needToLoadFields){
+        if(needToLoadGroupByFields){
             //This will be where agg queries/args/etc are loaded:
-            Properties simpleFields = PropertyFileFetcher.loadProps(Main.simpleReturnFieldsPropFileName);
-            for(String f : simpleFields.stringPropertyNames()){
-                fieldsReturned.add(FieldName.of(simpleFields.getProperty(f)));
+            Properties groupByFields = PropertyFileFetcher.loadProps(Main.aggQueryGroupByPropFileName);
+            for(String f : groupByFields.stringPropertyNames()){
+                groupByList.add(groupByFields.getProperty(f));
             }
-            Properties aliasedFields = PropertyFileFetcher.loadProps(Main.aliasedReturnFieldsPropFileName);
-
-            for(String f : aliasedFields.stringPropertyNames()){
-                fieldsReturned.add(FieldName.of(aliasedFields.getProperty(f).split(":")[0]).as(aliasedFields.getProperty(f).split(":")[1]));
-            }
-            needToLoadFields=false;
+            needToLoadGroupByFields=false;
         }
     }
 
@@ -429,7 +438,7 @@ class AggregateSearchTest extends RedisSearchTestBase {
     public void executeDynamicallyLoadedQuery(){
          // aggregation query
          //components of an aggregate Query are:
-
+         /*
          ArrayList<String> groupByFields = new ArrayList<>();
          groupByFields.add("@cost");
          groupByFields.add("@location");
@@ -440,39 +449,28 @@ class AggregateSearchTest extends RedisSearchTestBase {
                  "@location:Gorilla @location:East -@days:{Tue Wed Thu}";
          AggregationBuilder builder = new AggregationBuilder(queryGuts)
                  .groupBy(groupByFields,reducerCollection).filter("@cost <= 9").dialect(Main.dialectVersion);
+         */
+        int queryIndex = (int) (System.nanoTime()%searchQueries.size());
+        String query = searchQueries.get(queryIndex);
+        String[] groupByArgs=null;
+        try {
+            groupByArgs = groupByList.get(queryIndex).split(",");
+        }catch(IndexOutOfBoundsException iobe){
+            System.out.println("Issue parsing: "+groupByList.get(queryIndex));
+            groupByArgs = new String[]{groupByList.get(queryIndex)};
+        }
+        ArrayList<String> thisGroupByList = new ArrayList<String>(Arrays.asList(groupByArgs));
+        ArrayList<Reducer> reducerCollection = new ArrayList<>();
+        if(useReducer) { //FIXME: hard-coded to never be true
+            reducerCollection.add(Reducers.count().as("result_count"));
+        }
+        AggregationBuilder builder = new AggregationBuilder(query)
+                .groupBy(thisGroupByList,reducerCollection);
          long startTime = System.currentTimeMillis();
 
          AggregationResult ar = jedisPooled.ftAggregate(Main.INDEX_ALIAS_NAME,builder);
-
-         //Another way to organize the components might be:
-         //1. search fields and arguments ex: @city:(Sain*) -@state_or_province:(QC)
-
-         //String searchFieldsAndArgs = "@city:(Sain*) -@state_or_province:(QC)";
-         //2. calculated (applied) fields and arguments ex:
-         //AggregationBuilder ab = new AggregationBuilder("hello")
-         //        .apply("@price/1000", "k")
-         //        .groupBy("@state", Reducers.avg("@k").as("avgprice"))
-         //        .filter("@avgprice>=2")
-         //        .sortBy(10, SortedField.asc("@state"));
-
-         //int queryIndex = (int) (System.currentTimeMillis()%aggregateQueries.size());
-         //String query = aggregateQueries.get(queryIndex);
-         //AggregationResult ar = pool.ftAggregate("item-index", ab);
-         //List<Map<String, Object>> s = ar.getResults();
-         /*returnFields(
-         FieldName.of("location"), // only a single value exists in a document
-         FieldName.of("$.times.*.civilian").as("first_event_time"), // only returning 1st time in array due to use of *
-         FieldName.of("$.days").as("days"), // multiple days may be returned
-         FieldName.of("$.responsible-parties.hosts.[*].email").as("contact_email"), // Returning the first email only even though there could be more
-         FieldName.of("$.responsible-parties.hosts.[*].phone").as("contact_phone"), // Returning the first phone only even though there could be more
-         FieldName.of("event_name"), // only a single value exists in a document
-         FieldName.of("$.times[*].military").as("military1"), // only returning 1st time in array due to use of *
-         FieldName.of("$.description")
-         ).limit(0,numberOfResultsLimit).dialect(Main.dialectVersion)
-         );
-         */
          long duration = (System.currentTimeMillis()-startTime);
-         perfTestResults.add(testInstanceID+": executed aggregate query: "+queryGuts+" (with "+ar.getTotalResults()+" results and limit size of "+numberOfResultsLimit+") Execution took: "+duration+" milliseconds");
+         perfTestResults.add(testInstanceID+": executed aggregate query: "+query+" (with "+ar.getTotalResults()+" results ) Execution took: "+duration+" milliseconds");
          perfTestNumericResults.add(new AtomicLong(duration));
      }
 
@@ -480,74 +478,6 @@ class AggregateSearchTest extends RedisSearchTestBase {
     public AggregateSearchTest(){
         super();
     }
-
-    /**
-     * This is the method normally used when running this program
-     * It leverages the dynamic loading of search parameters which are defined in two possible properties files
-
-     public void executeDynamicallyLoadedQuery(){
-        long startTime = System.currentTimeMillis();
-        int queryIndex = (int) (System.nanoTime()%aggregateQueries.size());
-        String query = aggregateQueries.get(queryIndex);
-        FieldName[] returnFieldsArg = new FieldName[fieldsReturned.size()];
-        int counter = 0;
-        for (Iterator<FieldName> it = fieldsReturned.iterator(); it.hasNext(); ) {
-            returnFieldsArg[counter] =  it.next();
-            counter++;
-        }
-        SearchResult result = null;
-        try {
-            result = pool.ftSearch(indexAliasName, new Query(query)
-                    .returnFields(returnFieldsArg)
-                    .limit(0, numberOfResultsLimit)
-                    .dialect(Main.dialectVersion));
-        }catch(Exception exception) {
-            long timeOfException=System.currentTimeMillis();
-            String message = "";
-            System.out.println("\nexecuteQueryLoadedReturnFields() Bad thing Happened: client time (millis) is: "+timeOfException+" "+exception.getMessage());
-            boolean brokenConnection = true;
-            while(brokenConnection){ // loop forever until connectionHelper gives pool with good connection:
-                long dbsize = 0;
-                this.connectionHelper = new JedisConnectionHelper(bootStrapper);
-                this.pool  = connectionHelper.getPooledJedis();
-                try{
-                    Thread.sleep(10);
-                    dbsize = pool.dbSize();
-                }catch(Throwable t){
-                    //do nothing
-                }
-                if(dbsize>0){
-                    brokenConnection=false;
-                }
-            }
-            System.out.println("\nexecuteQueryLoadedReturnFields() Good thing Happened: client time (millis) is: "+System.currentTimeMillis());
-            System.out.println("\n\tThis Thread was unable to query Redis for "+(System.currentTimeMillis()-timeOfException)+" milliseconds");
-            result = pool.ftSearch(indexAliasName, new Query(query)
-                    .returnFields(returnFieldsArg)
-                    .limit(0, numberOfResultsLimit)
-                    .dialect(Main.dialectVersion));
-        }
-        if(showSample) {
-            //testing query results:
-            System.out.println("queryArgs == "+query);
-            System.out.println("returnFieldsArgs[0] == "+returnFieldsArg[0]);
-            String output="\nNo Results returned";
-            if(result.getTotalResults()>0) {
-                output = "sample matching document returned: \n" + result.getDocuments().get(0).getId();
-
-                for (Map.Entry<String, Object> e : result.getDocuments().get(0).getProperties()) {
-                    output += "\n" + e.getKey() + " " + e.getValue();
-                }
-            }
-            System.out.println("\n"+result.getTotalResults() + " results matched -- " + output);
-            showSample=false;
-        }
-
-        long duration = (System.currentTimeMillis()-startTime);
-        perfTestResults.add(testInstanceID+": executed query: "+query+" (with "+result.getTotalResults()+" results and limit size of "+numberOfResultsLimit+") Execution took: "+duration+" milliseconds");
-        perfTestNumericResults.add(new AtomicLong(duration));
-    }
-    */
 
 }
 
@@ -630,101 +560,32 @@ class FTSearchTest extends RedisSearchTestBase{
     public FTSearchTest(){
         super();
     }
-/*
-    JedisConnectionHelperSettings bootStrapper = null;
-    JedisConnectionHelper connectionHelper = null;
-    ArrayList<String> searchQueries = null;
-    ArrayList<String> perfTestResults = new ArrayList<>();
-    ArrayList<AtomicLong> perfTestNumericResults = new ArrayList<>();
-    String indexAliasName = "";
-    JedisPooled pool = null;
-    int timesToQuery =1;
-    int numberOfResultsLimit = 100;
-    long millisecondPauseBetweenQueryExecutions = 500;
-    String testInstanceID = "";
-    static boolean needToLoadFields=true;
-    static ArrayList<FieldName> fieldsReturned = new ArrayList<>();
-    boolean showSample = true;
-    static boolean showSearchIndexInfo = true;
-
-    public void setJedisConnectionBootstrapper(JedisConnectionHelperSettings bootStrapper){
-        this.bootStrapper = bootStrapper;
-    }
-
-    public void setMillisecondPauseBetweenQueryExecutions(long millisecondPauseBetweenQueryExecutions){
-        this.millisecondPauseBetweenQueryExecutions = millisecondPauseBetweenQueryExecutions;
-    }
-
-    public void setTestInstanceID(String testInstanceID) {
-        this.testInstanceID = testInstanceID;
-    }
-
-    public void setSearchQueries(ArrayList<String> searchQueries) {
-        this.searchQueries = searchQueries;
-    }
-
-    public void setIndexAliasName(String indexAliasName) {
-        this.indexAliasName = indexAliasName;
-    }
-
-    public void setConnectionHelper(JedisConnectionHelper connectionHelper) {
-        this.connectionHelper = connectionHelper;
-    }
-
-    public void setNumberOfResultsLimit(int numberOfResultsLimit) {
-        this.numberOfResultsLimit = numberOfResultsLimit;
-    }
-
-    public void setTimesToQuery(int timesToQuery) {
-        this.timesToQuery = timesToQuery;
-    }
-
-    @Override
-    public void run() {
-        for(int x=0;x<timesToQuery;x++){
-            try {
-                Thread.sleep(millisecondPauseBetweenQueryExecutions);
-                executeQueryLoadedReturnFields();
-            }catch(InterruptedException ie){ie.getMessage();}
-        }
-        pool.incr(Main.PERFORMANCE_TEST_THREAD_COUNTER);
-        //System.out.println("ThreadID: "+testInstanceID+" COMPLETED TEST RUN OF: "+timesToQuery+" QUERIES.");
-        //System.out.println("PERFORMANCE_TEST_THREAD_COUNTER now equals: "+pool.get(Main.PERFORMANCE_TEST_THREAD_COUNTER));
-    }
-
-    ArrayList<String> getPerfTestResults(){
-        return perfTestResults;
-    }
-    ArrayList<AtomicLong> getPerfTestNumericResults(){
-        return perfTestNumericResults;
-    }
-
-    /**
-    This method shows some example queries expecting the Zewtopia JSON events dataset
-     I leave it here commented out
-     to showcase the structure of building such a query programmatically
-     It would not normally be part of the execution flow as
-     loading dynamic query params is a major feature of this program
-
-    void executeQuery(){
-        long startTime = System.currentTimeMillis();
-        int queryIndex = (int) (System.currentTimeMillis()%searchQueries.size());
-        String query = searchQueries.get(queryIndex);
-        SearchResult result = pool.ftSearch(indexAliasName, new Query(query)
-                .returnFields(
-                        FieldName.of("location"), // only a single value exists in a document
-                        FieldName.of("$.times.*.civilian").as("first_event_time"), // only returning 1st time in array due to use of *
-                        FieldName.of("$.days").as("days"), // multiple days may be returned
-                        FieldName.of("$.responsible-parties.hosts.[*].email").as("contact_email"), // Returning the first email only even though there could be more
-                        FieldName.of("$.responsible-parties.hosts.[*].phone").as("contact_phone"), // Returning the first phone only even though there could be more
-                        FieldName.of("event_name"), // only a single value exists in a document
-                        FieldName.of("$.times[*].military").as("military1"), // only returning 1st time in array due to use of *
-                        FieldName.of("$.description")
-                ).limit(0,numberOfResultsLimit).dialect(Main.dialectVersion)
-        );
-        long duration = (System.currentTimeMillis()-startTime);
-        perfTestResults.add(testInstanceID+": executed query: "+query+" (with "+result.getTotalResults()+" results and limit size of "+numberOfResultsLimit+") Execution took: "+duration+" milliseconds");
-        perfTestNumericResults.add(duration);
-    }
-     */
 }
+
+//2024-04-15 Programmer notes to self...
+// Another way to organize the Aggregate Query might be:
+//1. search fields and arguments ex: @city:(Sain*) -@state_or_province:(QC)
+//String searchFieldsAndArgs = "@city:(Sain*) -@state_or_province:(QC)";
+//2. calculated (applied) fields and arguments ex:
+//        AggregationBuilder ab = new AggregationBuilder("hello")
+//        .apply("@price/1000", "k")
+//        .groupBy("@state", Reducers.avg("@k").as("avgprice"))
+//        .filter("@avgprice>=2")
+//        .sortBy(10, SortedField.asc("@state"));
+
+//int queryIndex = (int) (System.currentTimeMillis()%aggregateQueries.size());
+//String query = aggregateQueries.get(queryIndex);
+//AggregationResult ar = pool.ftAggregate("item-index", ab);
+//List<Map<String, Object>> s = ar.getResults();
+         /*returnFields(
+         FieldName.of("location"), // only a single value exists in a document
+         FieldName.of("$.times.*.civilian").as("first_event_time"), // only returning 1st time in array due to use of *
+         FieldName.of("$.days").as("days"), // multiple days may be returned
+         FieldName.of("$.responsible-parties.hosts.[*].email").as("contact_email"), // Returning the first email only even though there could be more
+         FieldName.of("$.responsible-parties.hosts.[*].phone").as("contact_phone"), // Returning the first phone only even though there could be more
+         FieldName.of("event_name"), // only a single value exists in a document
+         FieldName.of("$.times[*].military").as("military1"), // only returning 1st time in array due to use of *
+         FieldName.of("$.description")
+         ).limit(0,numberOfResultsLimit).dialect(Main.dialectVersion)
+         );
+         */
