@@ -1,9 +1,12 @@
 ## Please note this program does not load data into Redis 
-## It expects you to point it at an existing data set and Search index
+## It expects you to point it at an existing Search index (having some data loaded is also good )
 ## ALSO, by default, IT DOES NOT TEST SEARCH USING AGGREGATION LOGIC
 #### You must specify the command line argument: ```--testaggregation true```
-#### You must also specify the aggregation-specific properties file names:
-#### FIXME: ```--aggcorefields```
+#### You must also provide the aggregation-specific properties files:
+#### : ```<idx-name>AggQueryStrings.properties```
+and
+#### : ```<idx-name>AggGroupBy.properties```
+### Samples of the above are in the resources folder
 
 ### (Performance/Response is measured from a single JVM as it executes several Threads that each perform search queries)
 ## As mentioned - you need to provide data and a search index...
