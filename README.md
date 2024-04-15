@@ -21,12 +21,12 @@ https://github.com/owentechnologist/jsonZewSearch
 ### <em>The query filters used in this sample code are Strings found in a file called: ```QueryStrings.properties``` 
 ### Feel free to edit those once you are familiar with the data set 
 ### By default, The fields that are marshalled and returned from FT.SEARCH queries are specified in the properties files called: 
-### ```SimpleReturnFields.properties``` and ```AliasedReturnFields.properties```
+### ```<idx-name>SimpleReturnFields.properties``` and ```<idx-name>AliasedReturnFields.properties```
 You may edit these files or provide your own files and pass the names of those files as args (please see the Main.java for the available args)
 </em>
 
 ### If using FT.AGGREGATE The queries are built from details that are specified in the properties files called:
-### ```FIXME.properties``` and ```FIXME2.properties```
+### ```<idx-name>AggQueryStrings.propertie``` and ```<idx-name>AggGroupBy.propertie```
 You may edit these files or provide your own files and pass the names of those files as args (please see the Main.java for the available args)
 </em>
 
