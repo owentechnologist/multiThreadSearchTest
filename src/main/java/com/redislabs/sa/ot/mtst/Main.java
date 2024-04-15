@@ -63,6 +63,7 @@ public class Main {
         int numberOfThreads = 100;
         int pauseBetweenThreads = 100;//milliseconds
         boolean useAggregateQueries = false;
+        Boolean useReduce = null;//this state causes 50% to use "reduce count"
         boolean useFTQueries =true;
         ArrayList<String> argList =null;
         JedisPooled jedisPooled = null;
@@ -135,6 +136,11 @@ public class Main {
                 useAggregateQueries = Boolean.parseBoolean(argList.get(argIndex + 1));
                 System.out.println("loading custom --testaggregation == " + useAggregateQueries);
             }
+            if (argList.contains("--reduce")) {
+                int argIndex = argList.indexOf("--reduce");
+                useReduce = Boolean.parseBoolean(argList.get(argIndex + 1));
+                System.out.println("loading custom --reduce == " + useReduce);
+            }
             if (argList.contains("--testft")) {
                 int argIndex = argList.indexOf("--testft");
                 useFTQueries = Boolean.parseBoolean(argList.get(argIndex + 1));
@@ -168,6 +174,7 @@ public class Main {
                 agTest.setMillisecondPauseBetweenQueryExecutions((pauseBetweenThreads * 2) + (limitSize / 10)); // this seems reasonable to me as clients getting large results back will take more time to process them before issuing new queries- adjust if you need to
                 // FIXME: This next line should be about aggregation (the agg query is fixed for now):
                 agTest.setSearchQueries(aggSearchQueries);
+                agTest.setUseReducer(useReduce);
                 agTest.init(); // specify groupby query params
                 searchTesters.add(agTest);
             }
@@ -397,7 +404,11 @@ abstract class RedisSearchTestBase implements Runnable{
 
 //FIXME: this new class is designed to satisfy Aggregate Queries (class needs completion)
 class AggregateSearchTest extends RedisSearchTestBase {
-    boolean useReducer=false;
+    Boolean useReducer=false;
+    public void setUseReducer(Boolean reducerOn) {
+        this.useReducer = reducerOn;
+    }
+
     //
     // This is where the dynamic loading of result attributes to be extracted from the search queries happens
     // FIXME: when we have aggregate query-feeding properties files available they will get loaded in this method:
@@ -461,9 +472,13 @@ class AggregateSearchTest extends RedisSearchTestBase {
         }
         ArrayList<String> thisGroupByList = new ArrayList<String>(Arrays.asList(groupByArgs));
         ArrayList<Reducer> reducerCollection = new ArrayList<>();
-        if(useReducer) { //FIXME: hard-coded to never be true
+        if(useReducer==null) { //FIXME: hard-coded to never be true
+            if((System.nanoTime()%2)==0) {
+                reducerCollection.add(Reducers.count().as("result_count"));
+            }
+        }else if (useReducer){
             reducerCollection.add(Reducers.count().as("result_count"));
-        }
+        }//any other value for useReducer must be <false> and results in no reducer
         AggregationBuilder builder = new AggregationBuilder(query)
                 .groupBy(thisGroupByList,reducerCollection);
          long startTime = System.currentTimeMillis();

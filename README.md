@@ -1,11 +1,24 @@
 ## Please note this program does not load data into Redis 
 ## It expects you to point it at an existing Search index (having some data loaded is also good )
-## ALSO, by default, IT DOES NOT TEST SEARCH USING AGGREGATION LOGIC
-#### You must specify the command line argument: ```--testaggregation true```
+#### To test FT.Aggregate  -->You must specify the command line argument: 
+```--testaggregation true```
+
 #### You must also provide the aggregation-specific properties files:
 #### : ```<idx-name>AggQueryStrings.properties```
-and
+,
 #### : ```<idx-name>AggGroupBy.properties```
+and
+#### : ```<idx-name>AggSortBy.properties```
+## by default the REDUCE COUNT behavior for Aggregate Queries alternates on and off
+supply the command line argument:
+```--reduce true```
+to always reduce every query or use:
+```--reduce false```
+to never reduce any query
+
+While Redis Search has multiple reducer functions available - There is currently (2024-04-15) no support for other reducers in this project.
+
+
 ### Samples of the above are in the resources folder
 
 ### (Performance/Response is measured from a single JVM as it executes several Threads that each perform search queries)
