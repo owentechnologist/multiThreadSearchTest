@@ -6,7 +6,6 @@ import redis.clients.jedis.exceptions.JedisConnectionException;
 import redis.clients.jedis.search.*;
 import redis.clients.jedis.search.FieldName;
 import redis.clients.jedis.search.aggr.*;
-import redis.clients.jedis.search.aggr.SortedField;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 
@@ -87,7 +86,7 @@ public class Main {
                 aliasedReturnFieldsPropFileName = INDEX_ALIAS_NAME+"AliasedReturnFields.properties";
             }
             if(argList.contains("--multivalue")){
-                int argIndex = argList.indexOf("--host2");
+                int argIndex = argList.indexOf("--multivalue");
                 multiValueSearch = Boolean.parseBoolean(argList.get(argIndex+1));
                 if(multiValueSearch){
                     dialectVersion=3;
