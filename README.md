@@ -1,15 +1,20 @@
 ## Please note this program does not load data into Redis 
 ## It expects you to point it at an existing Search index (having some data loaded is also good )
+### A script to load JSON data and create a useful search index can be found here:
+https://github.com/owentechnologist/LUA_scripting_samples2023/blob/master/json_dcload.md
+### matching properties files for the above dcload data are in the resources folder of this project
+
 #### To test FT.Aggregate  -->You must specify the command line argument: 
 ```--testaggregation true```
 
-#### You must also provide the aggregation-specific properties files:
+#### As demonstrated, You must also provide the aggregation-specific properties files:
 #### : ```<idx-name>AggQueryStrings.properties```
 ,
 #### : ```<idx-name>AggGroupBy.properties```
 and
 #### : ```<idx-name>AggSortBy.properties```
-## by default the REDUCE COUNT behavior for Aggregate Queries alternates on and off
+### by default the REDUCE COUNT behavior for Aggregate Queries alternates on and off
+### this affects the size of the marshalled and returned data from the Aggregate Queries  
 supply the command line argument:
 ```--reduce true```
 to always reduce every query or use:
@@ -26,22 +31,32 @@ While Redis Search has multiple reducer functions available - There is currently
 ### (Performance/Response is measured from a single JVM as it executes several Threads that each perform search queries)
 ## As mentioned - you need to provide data and a search index...
 (In fact, by building your own dataset and defining and supplying an appropriate index as an argument, you can use this code to test against any index and set of data stored in RediSearch)
-### There is a set of LUA scripts provided within the GENERATE_DATA_FOR_idx_eventjsonLuaNotes.txt file included under the resources folder that will generate several thousand keys and a search index for use with the idx_eventjson*.properties files 
 
+In addition to the link above and the idx_dcp related properties files provided, there is a set of LUA scripts provided within the GENERATE_DATA_FOR_idx_eventjsonLuaNotes.txt file included under the resources folder that will generate several thousand keys and a search index for use with the sample idx_eventjson*.properties files
 
-#### This example can piggy back on top of another example that showcases how to write JSON objects into Redis, create an index and query those objects.
-#### If you choose To populate Redis with the data from my provided JSON zoo events example  - you may run that other program found here :
+Other sample files are designed to be used with data from an example zoo.
+
+The index for that is idxa_zew_events (actually an alias)
+
+The java code that showcases how to write the zew_event JSON objects into Redis, create an index and query those objects can be found here:
 https://github.com/owentechnologist/jsonZewSearch
 
-### <em>The query filters used in this sample code are Strings found in a file called: ```QueryStrings.properties``` 
+### <em>The query filters used in this sample code are Strings found in a file called: ```idxa_zew_eventsQueryStrings.properties``` 
 ### Feel free to edit those once you are familiar with the data set 
 ### By default, The fields that are marshalled and returned from FT.SEARCH queries are specified in the properties files called: 
 ### ```<idx-name>SimpleReturnFields.properties``` and ```<idx-name>AliasedReturnFields.properties```
-You may edit these files or provide your own files and pass the names of those files as args (please see the Main.java for the available args)
+You may edit these files or provide your own files and pass the name of the corresponding index as an arg ```--idxname idxa_zew_events```
+
+(please see the Main.java for all the available args)
 </em>
 
 ### If using FT.AGGREGATE The queries are built from details that are specified in the properties files called:
-### ```<idx-name>AggQueryStrings.propertie``` and ```<idx-name>AggGroupBy.propertie```
+```<idx-name>AggQueryStrings.propertie``` 
+
+and 
+
+```<idx-name>AggGroupBy.propertie```
+
 You may edit these files or provide your own files and pass the names of those files as args (please see the Main.java for the available args)
 </em>
 
@@ -50,10 +65,12 @@ You may edit these files or provide your own files and pass the names of those f
 ## The primary ones are: 
 ### 1. number of threads ```--numberofthreads X``` 
 ### 2. size of response (number of documents/results returned from ft.search) from each query ```--limitsize X```
-### 3. Size of initial pool for usable connections to Redis (defaults to 1 - should equal or exceed total concurrent thread activity) ```--maxconnections X``` 
+### 3. Size of initial pool for usable connections to Redis (defaults to 1 - should equal or exceed total concurrent thread activity) ```--maxconnections X```
+### 4. Choosing to set ```--usesleep false``` when false , threads do not pause between queries.  Latency might go up on the tail but throughput also goes up
+)
 
 Arguments you can provide include:
-* --host1 (the host address/endpoint of your redis instance hosting search) 
+* --host (the host address/endpoint of your redis instance hosting search) 
 1.   example: 192.168.1.21
 * --port (the port address/endpoint of your redis instance hosting search)
 1. example:  12000 
@@ -67,6 +84,7 @@ Arguments you can provide include:
 1. example:  50
 * --pausebetweenthreads (the number of milliseconds to pause before starting each new Thread)
 1. example: 250
+### (note that --pausebetweenthreads only affects the initialization time - not time between queries for that thread)
 * --querystringspropfilename 
 1. example:  HashQueryStrings.properties 
 * --simplereturnfieldspropfilename 
@@ -84,9 +102,13 @@ Or if you have no user password to worry about:
 mvn compile exec:java -Dexec.cleanupDaemonThreads=false -Dexec.args="--host1 192.168.1.21 --port 12000 --idxname idxa_zew_events --pausebetweenthreads 50 --querycountperthread 10 --limitsize 100 --numberofthreads 100"
 ```
 
+A more complete example run command might look like this:
+
+``` mvn compile exec:java -Dexec.cleanupDaemonThreads=false -Dexec.args="--host ahost.myus.redisenterprise.cache.azure.net --password VakpasswordfQ= --port 10000 --idxname idx_dcp --querycountperthread 100 --limitsize 1000 --numberofthreads 20 --pausebetweenthreads 50 --testaggregation true --testft true --maxidleconnections 10 --maxconnections 40 --reduce true --multivalue true --usesleep false" ```
+
 ## The program will run with your settings until all threads are complete and then show the avg latency per thread for the specified number of queries executed as well as the total clock time experienced by the client threads waiting for results.
-Added variable pause between query executions by each thread.  This is currently calculated as: ((pauseBetweenThreads*2)+(limitSize/10))  So, a 1000 limitsize with 50 millisecond pause between threads makes for 200 millis pause between each query execution by a thread.
-The justification for this is the larger the result set, the longer a client is likely to spend processing it before fetching more
+The default of:  ```--usesleep true```  causes a variable pause between query executions by each thread.  This is currently calculated as: ((pauseBetweenThreads*2)+(limitSize/10))  So, a 1000 limitsize with 50 millisecond pause between threads makes for 200 millis pause between each query execution by a thread.
+The justification for this is real-world applications process the data they receive. The larger the result set, the longer a client is likely to spend processing it before fetching more
 
 ## Here is a sample run against the search index created in the JSON example found here:  https://github.com/owentechnologist/jsonZewSearch   
 ``` 

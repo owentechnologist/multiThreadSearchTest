@@ -17,8 +17,6 @@ import java.util.concurrent.atomic.AtomicLong;
  * Please note - this program does not load data into Redis!!
  * It expects you to point it at an existing data set and Search index
  *
- * ALSO PLEASE NOTE IT DOES NOT TEST SEARCH USING AGGREGATION LOGIC
- *
  *  A simple way to load matching JSON-based data can be found here:
  *  https://github.com/owentechnologist/zewtopia_wrkshop_scripts/blob/master/add_json_entities_and_search.md
  *
@@ -27,8 +25,17 @@ import java.util.concurrent.atomic.AtomicLong;
  * mvn compile exec:java -Dexec.cleanupDaemonThreads=false -Dexec.args="--host 192.168.1.21 --port 12000 --idxname idxa_zew_events --querycountperthread 10 --limitsize 100 --numberofthreads 10 --pausebetweenthreads 50"
  *
  * NOTE THAT YOU CAN PROVIDE YOUR OWN DATASET AND INDEX ALONG WITH YOUR OWN QUERY PARAMS
+ * The program expects you to use a naming convention for the properties files that hold the queries
+ * <idx_name><PropertyFilePurpose>.properties
+ * Examples:
+ * idx_eventjsonQueryStrings.properties
+ * idx_eventjsonAliasedReturnFields.properties
+ * idx_eventjsonSimpleReturnFields.properties
+ * idx_eventjsonAggGroupBy.properties
+ * idx_eventjsonAggSortBy.properties
+ * idx_eventjsonAggQueryString.properties
  *
- *  * It supports JSON search indexes and datasets but can be customized to query for Hash-based simple fields as well
+ *  * It supports both JSON and Hash search indexes and datasets
  *
  * If you need to specify non-default properties files for dynamic loading of query parameters and result parsing use:
  * mvn compile exec:java -Dexec.cleanupDaemonThreads=false -Dexec.args="--host 192.168.1.20 --port 10900 --idxname idx_omine --querycountperthread 10 --limitsize 100 --numberofthreads 10 --pausebetweenthreads 50 --querystringspropfilename idx_omineQueryStrings.properties  --simplereturnfieldspropfilename idx_omineSimpleReturnFields.properties --aliasedreturnfieldspropfilename idx_omineAliasedReturnFields.properties"
@@ -57,14 +64,15 @@ public class Main {
     static String agQueryStringsPropFileName = "idxa_zew_eventsAggQueryStrings.properties";
     static String aggQueryGroupByPropFileName = "idxa_zew_eventsAggGroupBy.properties";
     static String aggQuerySortByPropFileName = "idxa_zew_eventsAggSortBy.properties";
-    public static void main(String[] args){
+    static boolean useSleep = true;
+    static boolean useAggregateQueries = false;
+    static Boolean useReduce = null;//this state causes 50% to use "reduce count"
+    static boolean useFTQueries =true;
+    static int limitSize = 1000;
+    static int numberOfThreads = 100;
+    static int pauseBetweenThreads = 100;//milliseconds
 
-        int limitSize = 1000;
-        int numberOfThreads = 100;
-        int pauseBetweenThreads = 100;//milliseconds
-        boolean useAggregateQueries = false;
-        Boolean useReduce = null;//this state causes 50% to use "reduce count"
-        boolean useFTQueries =true;
+    public static void main(String[] args){
         ArrayList<String> argList =null;
         JedisPooled jedisPooled = null;
 
@@ -78,6 +86,7 @@ public class Main {
                 int argIndex = argList.indexOf("--idxname");
                 INDEX_ALIAS_NAME = argList.get(argIndex+1);
                 System.out.println("loading custom --idxname == "+INDEX_ALIAS_NAME);
+
                 agQueryStringsPropFileName = INDEX_ALIAS_NAME+"AggQueryStrings.properties";
                 aggQueryGroupByPropFileName = INDEX_ALIAS_NAME+"AggGroupBy.properties";
                 aggQuerySortByPropFileName = INDEX_ALIAS_NAME+"AggSortBy.properties";
@@ -91,6 +100,11 @@ public class Main {
                 if(multiValueSearch){
                     dialectVersion=3;
                 }
+            }
+            if(argList.contains("--usesleep")){
+                int argIndex = argList.indexOf("--usesleep");
+                useSleep = Boolean.parseBoolean(argList.get(argIndex+1));
+                System.out.println("loading custom --usesleep == "+useSleep);
             }
             if(argList.contains("--querycountperthread")){
                 int argIndex = argList.indexOf("--querycountperthread");
@@ -173,6 +187,7 @@ public class Main {
                 agTest.setNumberOfResultsLimit(limitSize);
                 agTest.setTimesToQuery(queryCountPerThread);
                 agTest.setMillisecondPauseBetweenQueryExecutions((pauseBetweenThreads * 2) + (limitSize / 10)); // this seems reasonable to me as clients getting large results back will take more time to process them before issuing new queries- adjust if you need to
+                agTest.setUseSleep(useSleep);
                 agTest.setSearchQueries(aggSearchQueries);
                 agTest.setUseReducer(useReduce);
                 agTest.init(); // specify groupby query params
@@ -186,6 +201,7 @@ public class Main {
                 test.setNumberOfResultsLimit(limitSize);
                 test.setTimesToQuery(queryCountPerThread);
                 test.setMillisecondPauseBetweenQueryExecutions((pauseBetweenThreads * 2) + (limitSize / 10)); // this seems reasonable to me as clients getting large results back will take more time to process them before issuing new queries- adjust if you need to
+                test.setUseSleep(useSleep);
                 test.setSearchQueries(ftSearchQueries);
                 test.init(); // specify query params
                 searchTesters.add(test);
@@ -306,10 +322,15 @@ public class Main {
      * @return
      */
     static ArrayList<String> loadFTSearchQueries(){
+        ArrayList<String> queries =null;
         Properties p = PropertyFileFetcher.loadProps(Main.ftQueryStringsPropFileName);
-        ArrayList<String> queries = new ArrayList<>();
-        for(String s : p.stringPropertyNames()) {
-            queries.add(p.getProperty(s));
+        if(null==p){
+            throw new RuntimeException("Missing properties file: "+Main.ftQueryStringsPropFileName);
+        }else {
+            queries = new ArrayList<>();
+            for (String s : p.stringPropertyNames()) {
+                queries.add(p.getProperty(s));
+            }
         }
         return queries;
     }
@@ -331,20 +352,21 @@ public class Main {
 
 abstract class RedisSearchTestBase implements Runnable{
 
-    ArrayList<String> searchQueries = null;
+    static ArrayList<String> searchQueries = null;
+    static ArrayList<FieldName> fieldsReturned = new ArrayList<>();
+    static boolean needToLoadFields=true;
+    static boolean showSample = true;
+    static boolean showSearchIndexInfo = true;
+
     ArrayList<String> perfTestResults = new ArrayList<>();
     ArrayList<AtomicLong> perfTestNumericResults = new ArrayList<>();
     String indexAliasName = "";
+    String testInstanceID = "";
     JedisPooled jedisPooled = null;
     int timesToQuery =1;
     int numberOfResultsLimit = 100;
     long millisecondPauseBetweenQueryExecutions = 500;
-    String testInstanceID = "";
-    static boolean needToLoadFields=true;
-    static boolean needToLoadGroupByFields=true;
-    static ArrayList<FieldName> fieldsReturned = new ArrayList<>();
-    boolean showSample = true;
-    static boolean showSearchIndexInfo = true;
+    boolean useSleep = true;
 
     public void setMillisecondPauseBetweenQueryExecutions(long millisecondPauseBetweenQueryExecutions){
         this.millisecondPauseBetweenQueryExecutions = millisecondPauseBetweenQueryExecutions;
@@ -374,17 +396,23 @@ abstract class RedisSearchTestBase implements Runnable{
         this.timesToQuery = timesToQuery;
     }
 
+    public void setUseSleep(boolean useSleep) {
+        this.useSleep = useSleep;
+    }
+
     @Override
     public void run() {
         for(int x=0;x<timesToQuery;x++){
             try {
-                Thread.sleep(millisecondPauseBetweenQueryExecutions);
+                if(useSleep) {
+                    Thread.sleep(millisecondPauseBetweenQueryExecutions);
+                }
                 executeDynamicallyLoadedQuery();
             }catch(InterruptedException ie){ie.getMessage();}
         }
         jedisPooled.incr(Main.PERFORMANCE_TEST_THREAD_COUNTER);
         jedisPooled.expire(Main.PERFORMANCE_TEST_THREAD_COUNTER,Main.performanceKeysTTL);//100 minutes max duration
-        System.out.println(this.getClass()+" ThreadID: "+testInstanceID+" COMPLETED TEST RUN OF: "+timesToQuery+" QUERIES.");
+        //System.out.println("\n"+this.getClass()+" ThreadID: "+testInstanceID+" COMPLETED TEST RUN OF: "+timesToQuery+" QUERIES.");
         //System.out.println("PERFORMANCE_TEST_THREAD_COUNTER now equals: "+pool.get(Main.PERFORMANCE_TEST_THREAD_COUNTER));
     }
 
@@ -402,9 +430,11 @@ abstract class RedisSearchTestBase implements Runnable{
 
 //FIXME: this new class is designed to satisfy Aggregate Queries (class needs completion)
 class AggregateSearchTest extends RedisSearchTestBase {
-    Boolean useReducer=false;
     static ArrayList<String> groupByList = new ArrayList<>();
     static ArrayList<String> sortByList = new ArrayList<>();
+    static boolean needToLoadGroupByFields=true;
+
+    Boolean useReducer=false;
 
     public void setUseReducer(Boolean reducerOn) {
         this.useReducer = reducerOn;
@@ -412,18 +442,11 @@ class AggregateSearchTest extends RedisSearchTestBase {
 
     //
     // This is where the dynamic loading of result attributes to be extracted from the search queries happens
-    // FIXME: when we have aggregate query-feeding properties files available they will get loaded in this method:
-    //Initially all base queries will be converted to a simple count outcome that matches the supplied filters
     // in the base query from <IDX_NAME>AggQueryStrings.properties
-    //Perhaps in the future additional options will be specified for group by, filter
-    // It utilizes the default files idxa_zew_eventsSimpleReturnFields.properties and idxa_zew_eventsAliasedReturnFields.properties
-    // unless alternative files are specified using the:
-    // --groupbyfieldspropfilename
-    // and
-    // --filterfieldspropfilename
-    // and FIXME: not implemented  -- expects <index-name>filename pattern to be followed
-    // --sortbyfieldspropfilename
-    // command line arguments
+    // group by fields are defined in :
+    //<idx-name>AggGroupBy.properties
+    //and sortby fields are defined in :
+    //<idx-name>AggSortBy.properties
     //
     public void init(){
         if(showSearchIndexInfo){
@@ -512,7 +535,7 @@ class AggregateSearchTest extends RedisSearchTestBase {
 
         AggregationResult ar = jedisPooled.ftAggregate(Main.INDEX_ALIAS_NAME,builder);
         long duration = (System.currentTimeMillis()-startTime);
-        perfTestResults.add(testInstanceID+": executed aggregate query: "+query+" (with "+ar.getTotalResults()+" results ) Execution took: "+duration+" milliseconds");
+        perfTestResults.add(testInstanceID+": executed aggregate query: "+query+" (with "+ar.getTotalResults()+" results and limit size of "+numberOfResultsLimit+") Execution took: "+duration+" milliseconds");
         perfTestNumericResults.add(new AtomicLong(duration));
     }
     //default constructor initializes the object
