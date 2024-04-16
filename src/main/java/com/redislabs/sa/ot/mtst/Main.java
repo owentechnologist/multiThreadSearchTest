@@ -352,7 +352,8 @@ public class Main {
 
 abstract class RedisSearchTestBase implements Runnable{
 
-    static ArrayList<String> searchQueries = null;
+    ArrayList<String> searchQueries = null;//want to ensure each instance gets agg or reg searches
+
     static ArrayList<FieldName> fieldsReturned = new ArrayList<>();
     static boolean needToLoadFields=true;
     static boolean showSample = true;
@@ -468,10 +469,6 @@ class AggregateSearchTest extends RedisSearchTestBase {
     }
 
     //
-     //This method shows some example aggregate queries expecting the Zewtopia JSON events dataset
-     //I leave it here commented out
-     //to showcase the structure of building such a query programmatically
-     //It would not normally be part of the execution flow for this solution, as
      //loading dynamic query params is a major feature of this program
     //
     public void executeDynamicallyLoadedQuery(){

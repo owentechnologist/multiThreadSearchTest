@@ -27,7 +27,7 @@ EVAL "for index=15001,25000 do local t = redis.call('time')[1]+1000+(index%122) 
 ping
 ping
 ping
-FT.CREATE idx_eventjson ON JSON PREFIX 1 jevent SCHEMA $.clientid AS cid TAG
+FT.CREATE idx_eventjson ON JSON PREFIX 1 jevent SCHEMA $.clientid AS CID TAG $.payload.EventId AS EVENTID NUMERIC SORTABLE
 ping
 ping
 ping
@@ -35,5 +35,5 @@ FT.INFO idx_eventjson
 ping
 ping
 ping
-FT.SEARCH idx_eventjson @cid:{lDDerSkGGFFmndtRRewAAkmndtRRewAAkEErfdjJvVVaF\=} return 2 $.clientid $.eventid LIMIT 0 2
-FT.SEARCH idx_eventjson @cid:{lDDerSkGGFFmndtRRewAAkmndtRRewAAkEErfdjJvVVaF\=} return 1 cid LIMIT 0 2
+FT.SEARCH idx_eventjson @CID:{lDDerSkGGFFmndtRRewAAkmndtRRewAAkEErfdjJvVVaF\=} return 2 $.clientid $.eventid LIMIT 0 2
+FT.SEARCH idx_eventjson "@EVENTID:[10 100]" return 1 CID LIMIT 0 2
