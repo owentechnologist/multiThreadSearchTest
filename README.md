@@ -1,3 +1,11 @@
+# NEWSFLASH! 
+### 2024-04-16 Redis offers a better performance testing solution.
+### it is included with Redis Enterprise and also available as source in github
+Whenever possible,  use the Redis Enterprise Performance testing tool (that can now execute any command including search) instead of this java program!
+
+https://github.com/RedisLabs/memtier_benchmark/?tab=readme-ov-file#prerequisites 
+
+``` memtier_benchmark --command "FT.SEARCH idx_dcp @comments:(Oracle) return 1 $.tableid LIMIT 0 10" --command-ratio 1 --command '"JSON.SET" "key" "$" "{"columnid":10009}"' --command-ratio 10 -n 1000 -t 8 -c 50 --hide-histogram --json-out-file ft.search.json```
 ## Please note this program does not load data into Redis 
 ## It expects you to point it at an existing Search index (having some data loaded is also good )
 ### A script to load JSON data and create a useful search index can be found here:
