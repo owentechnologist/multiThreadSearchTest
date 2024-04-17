@@ -3,14 +3,18 @@
 ### it is included with Redis Enterprise and also available as source in github
 Whenever possible,  use the Redis Enterprise Performance testing tool (that can now execute any command including search) instead of this java program!
 
-https://github.com/RedisLabs/memtier_benchmark/?tab=readme-ov-file#prerequisites 
+A sample command for memtier benchmark follows:
 
 ``` memtier_benchmark --command "FT.SEARCH idx_dcp @comments:(Oracle) return 1 $.tableid LIMIT 0 10" --command-ratio 1 --command '"JSON.SET" "key" "$" "{"columnid":10009}"' --command-ratio 10 -n 1000 -t 8 -c 50 --hide-histogram --json-out-file ft.search.json```
-## Please note this program does not load data into Redis 
-## It expects you to point it at an existing Search index (having some data loaded is also good )
+
+a link to the github project for that load testing tool is here: https://github.com/RedisLabs/memtier_benchmark/?tab=readme-ov-file#prerequisites
+
+
+# And now -- we continue to introduce this java program for multithreaded search load testing... (heck, you might still find it useful)
+ 
 ### A script to load JSON data and create a useful search index can be found here:
 https://github.com/owentechnologist/LUA_scripting_samples2023/blob/master/json_dcload.md
-### matching properties files for the above dcload data are in the resources folder of this project
+### matching properties files for the above dcload data are in the resources folder of this java project
 
 #### To test FT.Aggregate  -->You must specify the command line argument: 
 ```--testaggregation true```
