@@ -111,7 +111,7 @@ mvn compile exec:java -Dexec.cleanupDaemonThreads=false -Dexec.args="--host what
 
 Or if you have no user password to worry about:
 ```
-mvn compile exec:java -Dexec.cleanupDaemonThreads=false -Dexec.args="--host1 192.168.1.21 --port 12000 --idxname idxa_zew_events --pausebetweenthreads 50 --querycountperthread 10 --limitsize 100 --numberofthreads 100"
+mvn compile exec:java -Dexec.cleanupDaemonThreads=false -Dexec.args="--host 192.168.1.21 --port 12000 --idxname idxa_zew_events --pausebetweenthreads 50 --querycountperthread 10 --limitsize 100 --numberofthreads 100"
 ```
 
 A more complete example run command might look like this:
@@ -124,7 +124,7 @@ The justification for this is real-world applications process the data they rece
 
 ## Here is a sample run against the search index created in the JSON example found here:  https://github.com/owentechnologist/jsonZewSearch   
 ``` 
-mvn compile exec:java -Dexec.cleanupDaemonThreads=false -Dexec.args="--host1 192.168.1.20 --port 12000 --idxname idxa_zew_events --querycountperthread 100 --limitsize 50 --numberofthreads 3 --pausebetweenthreads 50  --querystringspropfilename QueryStrings.properties  --simplereturnfieldspropfilename SimpleReturnFields.properties --aliasedreturnfieldspropfilename AliasedReturnFields.properties --maxidleconnections 3" 
+mvn compile exec:java -Dexec.cleanupDaemonThreads=false -Dexec.args="--host 192.168.1.20 --port 12000 --idxname idxa_zew_events --querycountperthread 100 --limitsize 50 --numberofthreads 3 --pausebetweenthreads 50  --querystringspropfilename QueryStrings.properties  --simplereturnfieldspropfilename SimpleReturnFields.properties --aliasedreturnfieldspropfilename AliasedReturnFields.properties --maxidleconnections 3" 
 [INFO] Scanning for projects...
 [INFO] 
 [INFO] -----------------< org.example:multiThreadSearchTest >------------------
@@ -140,7 +140,6 @@ mvn compile exec:java -Dexec.cleanupDaemonThreads=false -Dexec.args="--host1 192
 [INFO] 
 [INFO] --- exec-maven-plugin:3.0.0:java (default-cli) @ multiThreadSearchTest ---
 loading custom --idxname == idxa_zew_events
-loading custom --host1 == 192.168.1.20
 loading custom --port == 12000
 loading custom --querycountperthread == 100
 loading custom --pausebetweenthreads == 50
@@ -286,10 +285,32 @@ Please check the --> slowlog <-- on your Redis database to determine if any slow
 
 #### And here is an example of the command needed to run a test using the idx_eventjson* arguments:
 ```
-mvn compile exec:java -Dexec.cleanupDaemonThreads=false -Dexec.args="--host1 flashme.westus2.redisenterprise.cache.azure.net --port 10000 --username default --password ecjKWg9yaE44kRNiBjo1hoNYL2Y7GEujIunvyYZ+@pM= --idxname idx_eventjson --querycountperthread 100 --limitsize 500 --numberofthreads 20 --pausebetweenthreads 50 --querystringspropfilename idx_eventjsonQueryStrings.properties --simplereturnfieldspropfilename idx_eventjsonSimpleReturnFields.properties --aliasedreturnfieldspropfilename idx_eventjsonAliasedReturnFields.properties"
+mvn compile exec:java -Dexec.cleanupDaemonThreads=false -Dexec.args="--host flashme.westus2.redisenterprise.cache.azure.net --port 10000 --user default --password ecjKWg9yaE44kRNiBjo1hoNYL2Y7GEujIunvyYZ+@pM= --idxname idx_eventjson --querycountperthread 100 --limitsize 500 --numberofthreads 20 --pausebetweenthreads 50 --querystringspropfilename idx_eventjsonQueryStrings.properties --simplereturnfieldspropfilename idx_eventjsonSimpleReturnFields.properties --aliasedreturnfieldspropfilename idx_eventjsonAliasedReturnFields.properties"
 ```
 
 Here is an example command to run a test using TLS (against Azure cache for Redis Enterprise)
 ``` 
-mvn compile exec:java -Dexec.cleanupDaemonThreads=false -Dexec.args="--host searchme.southcentralus.redisenterprise.cache.azure.net --port 10000 --username default --password TfXdPc1I3zauBxWfFpVaqa4DTo0vkqO0JNpzMbAZZuo= --usessl true --usercertpath /Users/owentaylor/wip/security/redis-user-keystore.p12 --usercertpass admin123 --cacertpath /Users/owentaylor/Library/Java/JavaVirtualMachines/openjdk-15.0.1/Contents/Home/lib/security/cacerts --cacertpassword changeit --idxname idx_eventjson --querycountperthread 100 --limitsize 500 --numberofthreads 20 --pausebetweenthreads 50 --querystringspropfilename idx_eventjsonQueryStrings.properties --simplereturnfieldspropfilename idx_eventjsonSimpleReturnFields.properties --aliasedreturnfieldspropfilename idx_eventjsonAliasedReturnFields.properties"
+mvn compile exec:java -Dexec.cleanupDaemonThreads=false -Dexec.args="--host searchme.southcentralus.redisenterprise.cache.azure.net --port 10000 --user default --password TfXdPc1I3zauBxWfFpVaqa4DTo0vkqO0JNpzMbAZZuo= --usessl true --usercertpath /Users/owentaylor/wip/security/redis-user-keystore.p12 --usercertpass admin123 --cacertpath /Users/owentaylor/Library/Java/JavaVirtualMachines/openjdk-15.0.1/Contents/Home/lib/security/cacerts --cacertpassword changeit --idxname idx_eventjson --querycountperthread 100 --limitsize 500 --numberofthreads 20 --pausebetweenthreads 50 --querystringspropfilename idx_eventjsonQueryStrings.properties --simplereturnfieldspropfilename idx_eventjsonSimpleReturnFields.properties --aliasedreturnfieldspropfilename idx_eventjsonAliasedReturnFields.properties"
+```
+
+#### Skipping TLS certificate verification with ```--insecure```
+Like ```redis-cli --insecure```, adding the ```--insecure``` flag (no value needed) alongside ```--usessl true``` makes the client trust any server certificate and skip hostname checks. This is useful for self-signed certificates in test environments - do not use it in production.
+* ```--cacertpath``` and ```--cacertpassword``` are ignored when ```--insecure``` is set
+* a client certificate is still presented if the ```--usercertpath``` keystore file exists (```--usercertpass``` is its password); otherwise the connection is made without one
+* ```--insecure``` does not apply to ```--failover``` connections (which do not use TLS)
+```
+mvn compile exec:java -Dexec.cleanupDaemonThreads=false -Dexec.args="--host myredis.example.com --port 10000 --password mypassword --usessl true --insecure --idxname idx_eventjson --querycountperthread 100 --limitsize 500 --numberofthreads 20 --pausebetweenthreads 50 --querystringspropfilename idx_eventjsonQueryStrings.properties --simplereturnfieldspropfilename idx_eventjsonSimpleReturnFields.properties --aliasedreturnfieldspropfilename idx_eventjsonAliasedReturnFields.properties"
+```
+
+
+#### Failover between two Redis databases with ```--failover true```
+Adding ```--failover true``` connects to two databases (for example two Active-Active members, or a primary and a standby). All queries go to one database at a time. If a command fails, Jedis' circuit breaker opens and traffic switches to the other database. Each switch prints a ```<< FailoverReporter >>``` message.
+* ```--host``` / ```--port``` / ```--user``` / ```--password``` - the first database
+* ```--host2``` / ```--port2``` / ```--user2``` / ```--password2``` - the second database (```--port2``` defaults to 6379 and ```--user2``` to ```default```, so set them explicitly)
+* ```--maxconnections``` and ```--maxidleconnections``` apply to both
+* the test starts against the second database (```--host2```) and fails over to the first
+* TLS is not supported in failover mode: ```--usessl```, ```--insecure``` and the certificate arguments are ignored
+* failover is not load balancing; to spread load across several databases, run one instance of this program per database
+```
+mvn compile exec:java -Dexec.cleanupDaemonThreads=false -Dexec.args="--failover true --host redis-a.example.com --port 12000 --password mypassword --host2 redis-b.example.com --port2 12000 --password2 mypassword --idxname idxa_zew_events --querycountperthread 100 --limitsize 100 --numberofthreads 10 --pausebetweenthreads 50 --maxconnections 10"
 ```
