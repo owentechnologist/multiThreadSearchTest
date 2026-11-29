@@ -16,6 +16,7 @@ public class JedisConnectionHelperSettings {
     private boolean testOnReturn = true;
     private int numTestsPerEvictionRun = 3;
     private boolean useSSL = false;
+    private boolean insecure = false;
     private boolean usePassword = false;
     private long minEvictableIdleTimeMilliseconds = 30000;
     private long timeBetweenEvictionRunsMilliseconds = 1000;
@@ -149,6 +150,14 @@ public class JedisConnectionHelperSettings {
         this.useSSL = useSSL;
     }
 
+    public boolean isInsecure() {
+        return insecure;
+    }
+
+    public void setInsecure(boolean insecure) {
+        this.insecure = insecure;
+    }
+
     public boolean isUsePassword() {
         return usePassword;
     }
@@ -182,7 +191,7 @@ public class JedisConnectionHelperSettings {
     }
 
     public String toString(){
-        return "\nRedisUserName = "+getUserName()+"\nUsePassword = "+isUsePassword()+"\nUseSSL = "+isUseSSL()+ "\nRedisHost = "+getRedisHost()+
+        return "\nRedisUserName = "+getUserName()+"\nUsePassword = "+isUsePassword()+"\nUseSSL = "+isUseSSL()+"\nInsecure = "+isInsecure()+ "\nRedisHost = "+getRedisHost()+
                 "\nRedisPort = "+getRedisPort()+"\nMaxConnections = "+getMaxConnections()+"\nMaxIdleConnections = "+getPoolMaxIdle()+
                 "\nRequestTimeoutMilliseconds = "+getRequestTimeoutMillis()+"\nConnectionTimeOutMilliseconds = "+
                 getConnectionTimeoutMillis();

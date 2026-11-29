@@ -3,16 +3,21 @@ import org.apache.commons.pool2.impl.GenericObjectPoolConfig;
 import redis.clients.jedis.*;
 import redis.clients.jedis.providers.PooledConnectionProvider;
 
+import javax.net.ssl.KeyManager;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocketFactory;
+import javax.net.ssl.TrustManager;
 import javax.net.ssl.TrustManagerFactory;
+import javax.net.ssl.X509TrustManager;
+import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
+import java.security.cert.X509Certificate;
 import java.time.Duration;
 
 import java.util.ArrayList;
@@ -58,6 +63,11 @@ public class JedisConnectionHelper {
             boolean useSSL = Boolean.parseBoolean(argList.get(argIndex + 1));
             System.out.println("loading custom --usessl == " + useSSL);
             settings.setUseSSL(useSSL);
+        }
+        // like redis-cli: --insecure skips TLS server certificate verification
+        if (argList.contains("--insecure")) {
+            System.out.println("loading custom --insecure == true (TLS server certificates will NOT be verified)");
+            settings.setInsecure(true);
         }
         if (argList.contains("--cacertpath")) {
             int argIndex = argList.indexOf("--cacertpath");
@@ -252,6 +262,31 @@ public class JedisConnectionHelper {
         return sslContext.getSocketFactory();
     }
 
+    // trusts any server certificate; a client cert is only presented if the keystore file exists
+    private static SSLSocketFactory createInsecureSslSocketFactory(String userCertPath, String userCertPassword)
+            throws IOException, GeneralSecurityException {
+
+        KeyManager[] keyManagers = null;
+        if (userCertPath != null && new File(userCertPath).exists()) {
+            KeyStore keyStore = KeyStore.getInstance("pkcs12");
+            keyStore.load(new FileInputStream(userCertPath), userCertPassword.toCharArray());
+            KeyManagerFactory keyManagerFactory = KeyManagerFactory.getInstance("PKIX");
+            keyManagerFactory.init(keyStore, userCertPassword.toCharArray());
+            keyManagers = keyManagerFactory.getKeyManagers();
+        }
+
+        TrustManager[] trustAll = new TrustManager[]{ new X509TrustManager() {
+            public void checkClientTrusted(X509Certificate[] chain, String authType) {}
+            public void checkServerTrusted(X509Certificate[] chain, String authType) {}
+            public X509Certificate[] getAcceptedIssuers() { return new X509Certificate[0]; }
+        }};
+
+        SSLContext sslContext = SSLContext.getInstance("TLS");
+        sslContext.init(keyManagers, trustAll, null);
+
+        return sslContext.getSocketFactory();
+    }
+
     public JedisConnectionHelper(JedisConnectionHelperSettings bs, JedisConnectionHelperSettings bs2){
         System.out.println("Creating JedisConnectionHelper for failover with "+bs+" \nand\n "+bs2);
         // no SSL yet
@@ -308,12 +343,16 @@ public class JedisConnectionHelper {
         if(bs.isUseSSL()){ // manage client-side certificates to allow SSL handshake for connections
             SSLSocketFactory sslFactory = null;
             try{
-                sslFactory = createSslSocketFactory(
-                        bs.getCaCertPath(),
-                        bs.getCaCertPassword(), // use the password you specified for keytool command
-                        bs.getUserCertPath(),
-                        bs.getUserCertPassword() // use the password you specified for openssl command
-                );
+                if(bs.isInsecure()){
+                    sslFactory = createInsecureSslSocketFactory(bs.getUserCertPath(), bs.getUserCertPassword());
+                }else {
+                    sslFactory = createSslSocketFactory(
+                            bs.getCaCertPath(),
+                            bs.getCaCertPassword(), // use the password you specified for keytool command
+                            bs.getUserCertPath(),
+                            bs.getUserCertPassword() // use the password you specified for openssl command
+                    );
+                }
             }catch(Throwable sslStuff){
                 sslStuff.printStackTrace();
                 System.exit(1);
