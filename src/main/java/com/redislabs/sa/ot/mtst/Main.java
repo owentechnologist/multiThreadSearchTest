@@ -17,7 +17,8 @@ import java.util.concurrent.atomic.AtomicLong;
  *
  * Please note - this program does not load data into Redis!!
  * It expects you to point it at an existing data set and Search index
- * (the exception is --loadcitydata true which loads the city Hashes and creates IDX_cities)
+ * (the exceptions are --loadcitydata true and --load_usa_city_big_data true which load
+ *  Canadian and/or USA city Hashes and create IDX_cities)
  *
  *  A simple way to load matching JSON-based data can be found here:
  *  https://github.com/owentechnologist/zewtopia_wrkshop_scripts/blob/master/add_json_entities_and_search.md
@@ -71,6 +72,7 @@ public class Main {
     static Boolean useReduce = null;//this state causes 50% to use "reduce count"
     static boolean useFTQueries =true;
     static boolean loadCityData = false;
+    static boolean loadUsaCityBigData = false;
     static int limitSize = 1000;
     static int numberOfThreads = 100;
     static int pauseBetweenThreads = 100;//milliseconds
@@ -169,6 +171,11 @@ public class Main {
                 loadCityData = Boolean.parseBoolean(argList.get(argIndex + 1));
                 System.out.println("loading custom --loadcitydata == " + loadCityData);
             }
+            if (argList.contains("--load_usa_city_big_data")) {
+                int argIndex = argList.indexOf("--load_usa_city_big_data");
+                loadUsaCityBigData = Boolean.parseBoolean(argList.get(argIndex + 1));
+                System.out.println("loading custom --load_usa_city_big_data == " + loadUsaCityBigData);
+            }
         }
         //now that we have the (possibly) new properties files assigned to their variables...
         if(useFTQueries) {
@@ -182,7 +189,10 @@ public class Main {
         //Have to do this before the test kicks off!
         UnifiedJedis connection= JedisConnectionHelper.initRedisConnection(args);
         if(loadCityData){
-            CityDataLoader.loadCitiesAndCreateIndex(connection);
+            CityDataLoader.loadCitiesAndCreateIndex(connection, CityDataLoader.CityDataSet.CANADA);
+        }
+        if(loadUsaCityBigData){
+            CityDataLoader.loadCitiesAndCreateIndex(connection, CityDataLoader.CityDataSet.USA);
         }
         jedis = connection;
         jedis.set(PERFORMANCE_TEST_THREAD_COUNTER,"0");

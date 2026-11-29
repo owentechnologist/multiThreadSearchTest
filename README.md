@@ -263,7 +263,10 @@ Please check the --> slowlog <-- on your Redis database to determine if any slow
 ### Here is a sample run against the CitySearch IDX created as part of the example found here: https://github.com/owentechnologist/WebRateLimiter  
 This project can also load the city data and create ```IDX_cities``` itself - add ```--loadcitydata true``` to the command below.
 * it writes one Hash per city (```city_<id>```, 1739 cities - Canadian plus a nod to NY - from the free https://simplemaps.com/ data set in ```src/main/resources/canadacitiesNoQuotes.csv```) and creates ```IDX_cities``` with the same schema as WebRateLimiter (```city``` uses double metaphone phonetic matching)
-* if ```IDX_cities``` already holds all 1739 cities the load is skipped, and an existing index is left as-is, so it is safe to leave the flag on
+* if the cities were already loaded the load is skipped, and an existing index is left as-is, so it is safe to leave the flag on
+* add ```--load_usa_city_big_data true``` (with or without ```--loadcitydata true```) to add ~30,000 USA cities to the same ```IDX_cities``` index (keys ```city_US<zip>```), for a much bigger data set to search
+  * ```src/main/resources/usacitiesNoQuotes.csv``` has one row per city + state built from the zip code data at https://github.com/millbj92/US-Zip-Codes-JSON (MIT License, Copyright (c) 2022 Brandon Miller) - lat/lng is the average of the city's zip codes and the population/density/timezone/ranking columns are empty
+  * rebuild it with ```python3 scripts/make_usacities_csv.py USCities.json src/main/resources/usacitiesNoQuotes.csv```
 * ```--idxname IDX_cities``` is all that is needed to pick up the matching ```IDX_citiesQueryStrings.properties```, ```IDX_citiesSimpleReturnFields.properties``` and ```IDX_citiesAliasedReturnFields.properties``` files
 * add ```--testaggregation true``` to also run FT.AGGREGATE queries against the city data (defined in ```IDX_citiesAggQueryStrings.properties```, ```IDX_citiesAggGroupBy.properties``` and ```IDX_citiesAggSortBy.properties```), or ```--testaggregation true --testft false``` to run only aggregations
 ``` 
