@@ -77,7 +77,7 @@ public class Main {
 
     public static void main(String[] args){
         ArrayList<String> argList =null;
-        JedisPooled jedisPooled = null;
+        UnifiedJedis jedis = null;
 
         ArrayList<RedisSearchTestBase> searchTesters = new ArrayList<>();
         ArrayList<String> ftSearchQueries = null;
@@ -184,17 +184,17 @@ public class Main {
         if(loadCityData){
             CityDataLoader.loadCitiesAndCreateIndex(connection);
         }
-        jedisPooled = (JedisPooled)connection;
-        jedisPooled.set(PERFORMANCE_TEST_THREAD_COUNTER,"0");
-        System.out.println("PERFORMANCE_TEST_THREAD_COUNTER SET TO: "+jedisPooled.get(PERFORMANCE_TEST_THREAD_COUNTER));
-        jedisPooled.del(ALL_RESULTS_SORTED_SET);
+        jedis = connection;
+        jedis.set(PERFORMANCE_TEST_THREAD_COUNTER,"0");
+        System.out.println("PERFORMANCE_TEST_THREAD_COUNTER SET TO: "+jedis.get(PERFORMANCE_TEST_THREAD_COUNTER));
+        jedis.del(ALL_RESULTS_SORTED_SET);
 
         for(int x= 0;x<numberOfThreads;x++){
             if(useAggregateQueries) {
                 AggregateSearchTest agTest = new AggregateSearchTest();
                 agTest.setIndexAliasName(INDEX_ALIAS_NAME);
                 agTest.setTestInstanceID("#" + (x + 1));
-                agTest.setJedisPooled(jedisPooled);
+                agTest.setJedis(jedis);
                 agTest.setNumberOfResultsLimit(limitSize);
                 agTest.setTimesToQuery(queryCountPerThread);
                 agTest.setMillisecondPauseBetweenQueryExecutions((pauseBetweenThreads * 2) + (limitSize / 10)); // this seems reasonable to me as clients getting large results back will take more time to process them before issuing new queries- adjust if you need to
@@ -208,7 +208,7 @@ public class Main {
                 FTSearchTest test = new FTSearchTest();
                 test.setIndexAliasName(INDEX_ALIAS_NAME);
                 test.setTestInstanceID("#" + (x + 1));
-                test.setJedisPooled(jedisPooled);
+                test.setJedis(jedis);
                 test.setNumberOfResultsLimit(limitSize);
                 test.setTimesToQuery(queryCountPerThread);
                 test.setMillisecondPauseBetweenQueryExecutions((pauseBetweenThreads * 2) + (limitSize / 10)); // this seems reasonable to me as clients getting large results back will take more time to process them before issuing new queries- adjust if you need to
@@ -232,10 +232,10 @@ public class Main {
         }
         */
         //wait to determine test has ended before getting results:
-        waitForCompletion(false,jedisPooled,searchTesters.size());
+        waitForCompletion(false,jedis,searchTesters.size());
 
         for(RedisSearchTestBase test:searchTesters){
-            Pipeline jedisPipeline = jedisPooled.pipelined();
+            PipelineBase jedisPipeline = jedis.pipelined();
             ArrayList<AtomicLong> numericResults = test.getPerfTestNumericResults();
             ArrayList<String> stringResults = test.getPerfTestResults();
             String threadId = "Thread "+stringResults.get(0).split(":")[0];
@@ -258,32 +258,32 @@ public class Main {
             }
 
         }
-        long totalResultsCaptured = jedisPooled.zcard(ALL_RESULTS_SORTED_SET);
+        long totalResultsCaptured = jedis.zcard(ALL_RESULTS_SORTED_SET);
         System.out.println("\nAcross "+totalResultsCaptured+" unique results captured, latencies look like this:");
 
-        System.out.println("Lowest Recorded roundtrip: "+jedisPooled.zrange(ALL_RESULTS_SORTED_SET,0,0));
+        System.out.println("Lowest Recorded roundtrip: "+jedis.zrange(ALL_RESULTS_SORTED_SET,0,0));
         long millis05Index = (long) (totalResultsCaptured*.05);
-        System.out.println("5th percentile: "+jedisPooled.zrange(ALL_RESULTS_SORTED_SET,millis05Index,millis05Index));
+        System.out.println("5th percentile: "+jedis.zrange(ALL_RESULTS_SORTED_SET,millis05Index,millis05Index));
         long millis10Index = (long) (totalResultsCaptured*.1);
-        System.out.println("10th percentile: "+jedisPooled.zrange(ALL_RESULTS_SORTED_SET,millis10Index,millis10Index));
+        System.out.println("10th percentile: "+jedis.zrange(ALL_RESULTS_SORTED_SET,millis10Index,millis10Index));
         long millis25Index = (long) (totalResultsCaptured*.25);
-        System.out.println("25th percentile: "+jedisPooled.zrange(ALL_RESULTS_SORTED_SET,millis25Index,millis25Index));
+        System.out.println("25th percentile: "+jedis.zrange(ALL_RESULTS_SORTED_SET,millis25Index,millis25Index));
         long millis50Index = (long) (totalResultsCaptured*.5);
-        System.out.println("50th percentile: "+jedisPooled.zrange(ALL_RESULTS_SORTED_SET,millis50Index,millis50Index));
+        System.out.println("50th percentile: "+jedis.zrange(ALL_RESULTS_SORTED_SET,millis50Index,millis50Index));
         long millis75Index = (long) (totalResultsCaptured*.75);
-        System.out.println("75th percentile: "+jedisPooled.zrange(ALL_RESULTS_SORTED_SET,millis75Index,millis75Index));
+        System.out.println("75th percentile: "+jedis.zrange(ALL_RESULTS_SORTED_SET,millis75Index,millis75Index));
         long millis90Index = (long) (totalResultsCaptured*.9);
-        System.out.println("90th percentile: "+jedisPooled.zrange(ALL_RESULTS_SORTED_SET,millis90Index,millis90Index));
+        System.out.println("90th percentile: "+jedis.zrange(ALL_RESULTS_SORTED_SET,millis90Index,millis90Index));
         long millis95Index = (long) (totalResultsCaptured*.95);
-        System.out.println("95th percentile: "+jedisPooled.zrange(ALL_RESULTS_SORTED_SET,millis95Index,millis95Index));
-        System.out.println("Highest Recorded roundtrip: "+jedisPooled.zrange(ALL_RESULTS_SORTED_SET,(totalResultsCaptured-1),(totalResultsCaptured-1)));
-        System.out.println("\n\t"+jedisPooled.get("throughputEstimateStatement"));
+        System.out.println("95th percentile: "+jedis.zrange(ALL_RESULTS_SORTED_SET,millis95Index,millis95Index));
+        System.out.println("Highest Recorded roundtrip: "+jedis.zrange(ALL_RESULTS_SORTED_SET,(totalResultsCaptured-1),(totalResultsCaptured-1)));
+        System.out.println("\n\t"+jedis.get("throughputEstimateStatement"));
         System.out.println("\nFull results are available in this key in your Redis database: "+ALL_RESULTS_SORTED_SET);
-        jedisPooled.expire(ALL_RESULTS_SORTED_SET,Main.performanceKeysTTL);
+        jedis.expire(ALL_RESULTS_SORTED_SET,Main.performanceKeysTTL);
         System.out.println("\nPlease check the --> slowlog <-- on your Redis database to determine if any slowness is serverside or driven by client or network limits\n\n");
     }
 
-    static void waitForCompletion(boolean userDriven, JedisPooled jedisPooled, int threadsExpected){
+    static void waitForCompletion(boolean userDriven, UnifiedJedis jedis, int threadsExpected){
         boolean noResultsYet = true;
         if(userDriven) {
             System.out.println("Pausing... \n\n\tPlease hit enter when all test threads have completed...");
@@ -300,13 +300,13 @@ public class Main {
                 try{
                     Thread.sleep(1000);
                     try {
-                        jedisPooled.dbSize();
+                        jedis.dbSize();
                     }catch(JedisConnectionException exception) {
                         System.out.println("\nwaitForCompletion() Bad thing Happened: client time (millis) is: " + System.currentTimeMillis() + " " + exception.getMessage());
                     }
                 }catch(InterruptedException ie){ie.printStackTrace();}
-                if(jedisPooled.exists(PERFORMANCE_TEST_THREAD_COUNTER)) {
-                    int threadsCompleted = Integer.parseInt(jedisPooled.get(PERFORMANCE_TEST_THREAD_COUNTER));
+                if(jedis.exists(PERFORMANCE_TEST_THREAD_COUNTER)) {
+                    int threadsCompleted = Integer.parseInt(jedis.get(PERFORMANCE_TEST_THREAD_COUNTER));
                     if(threadsCompleted>0) {
                         System.out.println("\nIt's been "
                                 +(System.currentTimeMillis()-systemTestStartTime)
@@ -317,7 +317,7 @@ public class Main {
                     }
                     if (threadsExpected <= threadsCompleted) {
                         noResultsYet = false;
-                        jedisPooled.set("throughputEstimateStatement","Throughput per second for the executed Search Queries is approximately: "+(threadsExpected*queryCountPerThread)/((System.currentTimeMillis()-systemTestStartTime)/1000));
+                        jedis.set("throughputEstimateStatement","Throughput per second for the executed Search Queries is approximately: "+(threadsExpected*queryCountPerThread)/((System.currentTimeMillis()-systemTestStartTime)/1000));
                         System.out.println("Throughput per second for the executed Search Queries is approximately: "+(threadsExpected*queryCountPerThread)/((System.currentTimeMillis()-systemTestStartTime)/1000));
                         System.out.println("\nThe program will now Tally up the times taken by each query for each Thread and provide a summary.\n\n");
                     }
@@ -374,7 +374,7 @@ abstract class RedisSearchTestBase implements Runnable{
     ArrayList<AtomicLong> perfTestNumericResults = new ArrayList<>();
     String indexAliasName = "";
     String testInstanceID = "";
-    JedisPooled jedisPooled = null;
+    UnifiedJedis jedis = null;
     int timesToQuery =1;
     int numberOfResultsLimit = 100;
     long millisecondPauseBetweenQueryExecutions = 500;
@@ -384,8 +384,8 @@ abstract class RedisSearchTestBase implements Runnable{
         this.millisecondPauseBetweenQueryExecutions = millisecondPauseBetweenQueryExecutions;
     }
 
-    public void setJedisPooled(JedisPooled jedisPooled) {
-        this.jedisPooled = jedisPooled;
+    public void setJedis(UnifiedJedis jedis) {
+        this.jedis = jedis;
     }
 
     public void setTestInstanceID(String testInstanceID) {
@@ -421,9 +421,12 @@ abstract class RedisSearchTestBase implements Runnable{
                 }
                 executeDynamicallyLoadedQuery();
             }catch(InterruptedException ie){ie.getMessage();}
+            catch(RuntimeException re){ // e.g. a connection failure during failover - keep going so this thread still reports completion
+                System.out.println("\n"+this.getClass()+"\trun() query failed: client time (millis) is: "+System.currentTimeMillis()+" "+re);
+            }
         }
-        jedisPooled.incr(Main.PERFORMANCE_TEST_THREAD_COUNTER);
-        jedisPooled.expire(Main.PERFORMANCE_TEST_THREAD_COUNTER,Main.performanceKeysTTL);//100 minutes max duration
+        jedis.incr(Main.PERFORMANCE_TEST_THREAD_COUNTER);
+        jedis.expire(Main.PERFORMANCE_TEST_THREAD_COUNTER,Main.performanceKeysTTL);//100 minutes max duration
         //System.out.println("\n"+this.getClass()+" ThreadID: "+testInstanceID+" COMPLETED TEST RUN OF: "+timesToQuery+" QUERIES.");
         //System.out.println("PERFORMANCE_TEST_THREAD_COUNTER now equals: "+pool.get(Main.PERFORMANCE_TEST_THREAD_COUNTER));
     }
@@ -462,7 +465,7 @@ class AggregateSearchTest extends RedisSearchTestBase {
     //
     public void init(){
         if(showSearchIndexInfo){
-            System.out.println("SEARCH_INDEX_INFO: \n\n"+jedisPooled.ftInfo(indexAliasName)+"\n\n");
+            System.out.println("SEARCH_INDEX_INFO: \n\n"+jedis.ftInfo(indexAliasName)+"\n\n");
             showSearchIndexInfo=false; // only show it once across all threads
         }
         if(needToLoadGroupByFields){
@@ -541,7 +544,7 @@ class AggregateSearchTest extends RedisSearchTestBase {
         }
         long startTime = System.currentTimeMillis();
 
-        AggregationResult ar = jedisPooled.ftAggregate(Main.INDEX_ALIAS_NAME,builder);
+        AggregationResult ar = jedis.ftAggregate(Main.INDEX_ALIAS_NAME,builder);
         long duration = (System.currentTimeMillis()-startTime);
         perfTestResults.add(testInstanceID+": executed aggregate query: "+query+" (with "+ar.getTotalResults()+" results and limit size of "+numberOfResultsLimit+") Execution took: "+duration+" milliseconds");
         perfTestNumericResults.add(new AtomicLong(duration));
@@ -566,7 +569,7 @@ class FTSearchTest extends RedisSearchTestBase{
      */
     public void init(){
         if(showSearchIndexInfo){
-            System.out.println("SEARCH_INDEX_INFO: \n\n"+jedisPooled.ftInfo(indexAliasName)+"\n\n");
+            System.out.println("SEARCH_INDEX_INFO: \n\n"+jedis.ftInfo(indexAliasName)+"\n\n");
             showSearchIndexInfo=false; // only show it once across all threads
         }
         if(needToLoadFields){
@@ -598,7 +601,7 @@ class FTSearchTest extends RedisSearchTestBase{
         }
         SearchResult result = null;
         try {
-            result = jedisPooled.ftSearch(indexAliasName, new Query(query)
+            result = jedis.ftSearch(indexAliasName, new Query(query)
                     .returnFields(returnFieldsArg)
                     .limit(0, numberOfResultsLimit)
                     .dialect(Main.dialectVersion));
@@ -606,6 +609,7 @@ class FTSearchTest extends RedisSearchTestBase{
             long timeOfException=System.currentTimeMillis();
             String message = "";
             System.out.println("\n"+this.getClass()+"\texecuteQueryLoadedReturnFields() Bad thing Happened: client time (millis) is: "+timeOfException+" "+exception.getMessage()+"\trelated Query:   "+query);
+            return; // no result to record for a failed query
         }
         if(showSample) {
             //testing query results:
