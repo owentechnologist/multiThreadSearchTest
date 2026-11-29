@@ -1,3 +1,4 @@
 # Project exclude paths
 /target/
 owennotes.txt
+.DS_Store
