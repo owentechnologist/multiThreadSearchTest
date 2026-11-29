@@ -1,5 +1,6 @@
 package com.redislabs.sa.ot.city;
 
+import redis.clients.jedis.PipelineBase;
 import redis.clients.jedis.UnifiedJedis;
 import redis.clients.jedis.exceptions.JedisDataException;
 import redis.clients.jedis.search.IndexDefinition;
@@ -26,6 +27,7 @@ public class CityDataLoader {
     static final String CITY_DATA_FILE_NAME = "canadacitiesNoQuotes.csv";
     // number of cities in the csv file once trenton is skipped
     static final int EXPECTED_CITY_COUNT = 1739;
+    static final int PIPELINE_BATCH_SIZE = 200;
 
     public static void loadCitiesAndCreateIndex(UnifiedJedis jedis){
         loadCitiesAsHashes(jedis);
@@ -46,7 +48,8 @@ public class CityDataLoader {
         System.out.println("\n*****\nLoading cities from CSV file: "+CITY_DATA_FILE_NAME+"\n*****\n");
         int loaded = 0;
         InputStream inputStream = CityDataLoader.class.getClassLoader().getResourceAsStream(CITY_DATA_FILE_NAME);
-        try (BufferedReader in = new BufferedReader(new InputStreamReader(inputStream, StandardCharsets.UTF_8))) {
+        try (BufferedReader in = new BufferedReader(new InputStreamReader(inputStream, StandardCharsets.UTF_8));
+             PipelineBase pipeline = jedis.pipelined()) {
             in.readLine(); // header: city,city_ascii,province_id,province_name,lat,lng,population,density,timezone,ranking,postal,id
             String line;
             while ((line = in.readLine()) != null) {
@@ -65,9 +68,13 @@ public class CityDataLoader {
                     zipPostalCodes += cd + " , ";
                 }
                 map.put("zip_codes_or_postal_codes", zipPostalCodes);
-                jedis.hset(CITY_KEY_PREFIX + record[11], map);
+                pipeline.hset(CITY_KEY_PREFIX + record[11], map);
                 loaded++;
+                if(loaded % PIPELINE_BATCH_SIZE == 0){
+                    pipeline.sync();
+                }
             }
+            pipeline.sync(); // the final partial batch
         }catch(IOException ioe){
             ioe.printStackTrace();
             System.exit(1);
