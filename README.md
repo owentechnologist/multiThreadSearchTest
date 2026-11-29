@@ -261,8 +261,12 @@ Please check the --> slowlog <-- on your Redis database to determine if any slow
 ```
 
 ### Here is a sample run against the CitySearch IDX created as part of the example found here: https://github.com/owentechnologist/WebRateLimiter  
+This project can also load the city data and create ```IDX_cities``` itself - add ```--loadcitydata true``` to the command below.
+* it writes one Hash per city (```city_<id>```, 1739 cities - Canadian plus a nod to NY - from the free https://simplemaps.com/ data set in ```src/main/resources/canadacitiesNoQuotes.csv```) and creates ```IDX_cities``` with the same schema as WebRateLimiter (```city``` uses double metaphone phonetic matching)
+* if ```IDX_cities``` already holds all 1739 cities the load is skipped, and an existing index is left as-is, so it is safe to leave the flag on
+* ```--idxname IDX_cities``` is all that is needed to pick up the matching ```IDX_citiesQueryStrings.properties```, ```IDX_citiesSimpleReturnFields.properties``` and ```IDX_citiesAliasedReturnFields.properties``` files
 ``` 
-mvn compile exec:java -Dexec.cleanupDaemonThreads=false -Dexec.args="--host redis-14787.homelab.local --port 14787 --idxname IDX_cities --querycountperthread 100 --limitsize 10 --numberofthreads 100 --pausebetweenthreads 100 --querystringspropfilename CitySearchQueryStrings.properties  --simplereturnfieldspropfilename CitySearchSimpleReturnFields.properties --aliasedreturnfieldspropfilename CitySearchAliasedReturnFields.properties"
+mvn compile exec:java -Dexec.cleanupDaemonThreads=false -Dexec.args="--host redis-14787.homelab.local --port 14787 --idxname IDX_cities --querycountperthread 100 --limitsize 10 --numberofthreads 100 --pausebetweenthreads 100"
 ```
 
 ### And the end results: 

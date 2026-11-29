@@ -1,4 +1,5 @@
 package com.redislabs.sa.ot.mtst;
+import com.redislabs.sa.ot.city.CityDataLoader;
 import com.redislabs.sa.ot.util.JedisConnectionHelper;
 import com.redislabs.sa.ot.util.PropertyFileFetcher;
 import redis.clients.jedis.*;
@@ -16,6 +17,7 @@ import java.util.concurrent.atomic.AtomicLong;
  *
  * Please note - this program does not load data into Redis!!
  * It expects you to point it at an existing data set and Search index
+ * (the exception is --loadcitydata true which loads the city Hashes and creates IDX_cities)
  *
  *  A simple way to load matching JSON-based data can be found here:
  *  https://github.com/owentechnologist/zewtopia_wrkshop_scripts/blob/master/add_json_entities_and_search.md
@@ -68,6 +70,7 @@ public class Main {
     static boolean useAggregateQueries = false;
     static Boolean useReduce = null;//this state causes 50% to use "reduce count"
     static boolean useFTQueries =true;
+    static boolean loadCityData = false;
     static int limitSize = 1000;
     static int numberOfThreads = 100;
     static int pauseBetweenThreads = 100;//milliseconds
@@ -161,6 +164,11 @@ public class Main {
                 useFTQueries = Boolean.parseBoolean(argList.get(argIndex + 1));
                 System.out.println("loading custom --testft == " + useFTQueries);
             }
+            if (argList.contains("--loadcitydata")) {
+                int argIndex = argList.indexOf("--loadcitydata");
+                loadCityData = Boolean.parseBoolean(argList.get(argIndex + 1));
+                System.out.println("loading custom --loadcitydata == " + loadCityData);
+            }
         }
         //now that we have the (possibly) new properties files assigned to their variables...
         if(useFTQueries) {
@@ -173,6 +181,9 @@ public class Main {
 
         //Have to do this before the test kicks off!
         UnifiedJedis connection= JedisConnectionHelper.initRedisConnection(args);
+        if(loadCityData){
+            CityDataLoader.loadCitiesAndCreateIndex(connection);
+        }
         jedisPooled = (JedisPooled)connection;
         jedisPooled.set(PERFORMANCE_TEST_THREAD_COUNTER,"0");
         System.out.println("PERFORMANCE_TEST_THREAD_COUNTER SET TO: "+jedisPooled.get(PERFORMANCE_TEST_THREAD_COUNTER));
