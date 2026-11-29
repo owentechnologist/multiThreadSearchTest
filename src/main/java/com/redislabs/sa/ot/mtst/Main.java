@@ -226,11 +226,18 @@ public class Main {
             t.start();
         }
         System.out.println("\nEach thread will execute queries using some or all of the following filters: (selected at random each time a thread fires a query)");
-        /*
-        for(String q: ftSearchQueries){
-            System.out.println(q);
+        if(ftSearchQueries != null){
+            System.out.println("FT.SEARCH filters from "+ftQueryStringsPropFileName+":");
+            for(String q: ftSearchQueries){
+                System.out.println("\t"+q);
+            }
         }
-        */
+        if(aggSearchQueries != null){
+            System.out.println("FT.AGGREGATE filters from "+agQueryStringsPropFileName+":");
+            for(String q: aggSearchQueries){
+                System.out.println("\t"+q);
+            }
+        }
         //wait to determine test has ended before getting results:
         waitForCompletion(false,jedis,searchTesters.size());
 
