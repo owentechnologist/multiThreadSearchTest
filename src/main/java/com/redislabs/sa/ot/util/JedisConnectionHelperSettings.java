@@ -17,6 +17,7 @@ public class JedisConnectionHelperSettings {
     private int numTestsPerEvictionRun = 3;
     private boolean useSSL = false;
     private boolean insecure = false;
+    private boolean fastMode = false;
     private boolean usePassword = false;
     private long minEvictableIdleTimeMilliseconds = 30000;
     private long timeBetweenEvictionRunsMilliseconds = 1000;
@@ -158,6 +159,14 @@ public class JedisConnectionHelperSettings {
         this.insecure = insecure;
     }
 
+    public boolean isFastMode() {
+        return fastMode;
+    }
+
+    public void setFastMode(boolean fastMode) {
+        this.fastMode = fastMode;
+    }
+
     public boolean isUsePassword() {
         return usePassword;
     }
@@ -191,7 +200,7 @@ public class JedisConnectionHelperSettings {
     }
 
     public String toString(){
-        return "\nRedisUserName = "+getUserName()+"\nUsePassword = "+isUsePassword()+"\nUseSSL = "+isUseSSL()+"\nInsecure = "+isInsecure()+ "\nRedisHost = "+getRedisHost()+
+        return "\nRedisUserName = "+getUserName()+"\nUsePassword = "+isUsePassword()+"\nUseSSL = "+isUseSSL()+"\nInsecure = "+isInsecure()+"\nFastMode = "+isFastMode()+ "\nRedisHost = "+getRedisHost()+
                 "\nRedisPort = "+getRedisPort()+"\nMaxConnections = "+getMaxConnections()+"\nMaxIdleConnections = "+getPoolMaxIdle()+
                 "\nRequestTimeoutMilliseconds = "+getRequestTimeoutMillis()+"\nConnectionTimeOutMilliseconds = "+
                 getConnectionTimeoutMillis();

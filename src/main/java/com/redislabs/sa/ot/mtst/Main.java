@@ -177,6 +177,12 @@ public class Main {
                 System.out.println("loading custom --load_usa_city_big_data == " + loadUsaCityBigData);
             }
         }
+        long pauseMillis = (pauseBetweenThreads * 2) + (limitSize / 10);
+        if(argList != null && JedisConnectionHelper.isFastMode(argList) && useSleep && pauseMillis > 0){
+            System.out.println("\nWARNING: --fast_mode is on but threads still pause "+pauseMillis+" ms between queries,"+
+                    " capping throughput at roughly "+(numberOfThreads * 1000 / pauseMillis)+" queries/second."+
+                    " Add --usesleep false (or more --numberofthreads) for maximum throughput.\n");
+        }
         //now that we have the (possibly) new properties files assigned to their variables...
         if(useFTQueries) {
             ftSearchQueries = loadFTSearchQueries();

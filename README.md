@@ -79,6 +79,22 @@ You may edit these files or provide your own files and pass the names of those f
 ### 2. size of response (number of documents/results returned from ft.search) from each query ```--limitsize X```
 ### 3. Size of initial pool for usable connections to Redis (defaults to 1 - should equal or exceed total concurrent thread activity) ```--maxconnections X```
 ### 4. Choosing to set ```--usesleep false``` when false , threads do not pause between queries.  Latency might go up on the tail but throughput also goes up
+### 5. ```--fast_mode``` - tunes the connection pool for throughput (sized for ~2000 queries/second):
+* one connection per thread (at least 20 = 2000 queries/second x 10ms per query), or exactly ```--maxconnections``` if given, all opened up front and never closed during the test
+* no PING before each query (```testOnBorrow``` is off) - idle connections are checked in the background every 30 seconds instead
+* the per-query sleep usually limits throughput more than the pool does, so combine it with ```--usesleep false``` (the program warns when the sleep caps throughput)
+* not applied to ```--failover``` connections (Jedis 5.1 does not expose their pool settings)
+
+#### Getting the most throughput out of ```--fast_mode```
+1. Turn off the sleep: ```--usesleep false```. With it on, each thread waits ```(pausebetweenthreads * 2) + (limitsize / 10)``` milliseconds between queries (300 ms with the defaults), which caps a thread at a few queries per second no matter how the pool is tuned.
+2. Keep ```--pausebetweenthreads``` small (for example 10): with the sleep off it only staggers thread start-up, and a long stagger means early threads finish before the last ones start.
+3. Size ```--numberofthreads``` for the rate you want: threads needed = target queries/second x query round trip in seconds. For 2000 queries/second at 10 ms per query that is 20 threads; at 2 ms it is only 4. More threads than that mostly adds queueing (higher latency) rather than throughput - start at the calculated number and raise it until queries/second stops climbing.
+4. Size ```--querycountperthread``` so the test runs for at least 30-60 seconds: queries per thread = target queries/second x seconds / threads. For 2000 queries/second for 60 seconds on 20 threads that is 6000. Short runs are dominated by start-up, and the throughput estimate counts whole seconds, so a 1-2 second run reports a very rough number.
+5. Keep ```--limitsize``` small unless large result sets are what you want to measure: returning more documents per query costs network and client time.
+
+```
+mvn compile exec:java -Dexec.cleanupDaemonThreads=false -Dexec.args="--host myredis.example.com --port 12000 --idxname IDX_cities --fast_mode --usesleep false --numberofthreads 20 --querycountperthread 6000 --pausebetweenthreads 10 --limitsize 10"
+```
 )
 
 Arguments you can provide include:

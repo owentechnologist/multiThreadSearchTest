@@ -22,6 +22,7 @@ import java.time.Duration;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 
 import redis.clients.jedis.providers.MultiClusterPooledConnectionProvider;
 import redis.clients.jedis.UnifiedJedis;
@@ -32,6 +33,18 @@ public class JedisConnectionHelper {
     final PooledConnectionProvider connectionProvider;//set only one time
     final JedisPooled jedisPooled;//set only one time
     final UnifiedJedis unifiedJedis;//set only one time
+
+    // --fast_mode sizes the pool for this many queries/second, assuming each query takes up to
+    // FAST_MODE_ASSUMED_QUERY_MILLIS: 2000/s * 10ms = 20 queries in flight (Little's law)
+    static final int FAST_MODE_TARGET_QUERIES_PER_SECOND = 2000;
+    static final int FAST_MODE_ASSUMED_QUERY_MILLIS = 10;
+    static final int FAST_MODE_MIN_CONNECTIONS = FAST_MODE_TARGET_QUERIES_PER_SECOND * FAST_MODE_ASSUMED_QUERY_MILLIS / 1000;
+
+    // --fast_mode on its own (or followed by true) turns it on, --fast_mode false turns it off
+    public static boolean isFastMode(List<String> argList){
+        int argIndex = argList.indexOf("--fast_mode");
+        return argIndex >= 0 && !(argIndex + 1 < argList.size() && "false".equalsIgnoreCase(argList.get(argIndex + 1)));
+    }
 
     //connection establishment
     public static UnifiedJedis initRedisConnection(String[] args){
@@ -114,6 +127,31 @@ public class JedisConnectionHelper {
         settings.setRequestTimeoutMillis(12000);
         settings.setTestOnReturn(false); // if idle, they will be mostly removed anyway
         settings.setTestOnCreate(true);
+        if (isFastMode(argList)) {
+            // each thread holds at most one connection at a time, so one connection per thread means no waiting
+            int poolSize = settings.getMaxConnections();
+            if (!argList.contains("--maxconnections")) {
+                int numberOfThreads = argList.contains("--numberofthreads") ?
+                        Integer.parseInt(argList.get(argList.indexOf("--numberofthreads") + 1)) : 100; // Main's default
+                poolSize = Math.max(numberOfThreads, FAST_MODE_MIN_CONNECTIONS);
+                settings.setMaxConnections(poolSize);
+            }
+            settings.setFastMode(true);
+            settings.setPoolMaxIdle(poolSize); // never close a returned connection...
+            settings.setPoolMinIdle(poolSize); // ...and open them all up front
+            settings.setTestOnBorrow(false); // no PING before every query
+            settings.setTestOnCreate(false);
+            settings.setTestOnReturn(false);
+            // idle connections are still checked (testWhileIdle) in the background every 30 seconds
+            settings.setTimeBetweenEvictionRunsMilliseconds(30000);
+            settings.setNumTestsPerEvictionRun(poolSize);
+            settings.setMinEvictableIdleTimeMilliseconds(60 * 60 * 1000); // keep idle connections for an hour
+            System.out.println("loading custom --fast_mode == true (pool of " + poolSize +
+                    " connections opened up front, no PING per query; sized for ~" + FAST_MODE_TARGET_QUERIES_PER_SECOND + " queries/second)");
+            if (isFailover) {
+                System.out.println("NOTE: --fast_mode does not change the connection pools used by --failover");
+            }
+        }
 
         if (isFailover){
             settings2 = new JedisConnectionHelperSettings();
@@ -372,6 +410,13 @@ public class JedisConnectionHelper {
 
         this.connectionProvider = new PooledConnectionProvider(new ConnectionFactory(address, clientConfig), poolConfig);
         this.jedisPooled = new JedisPooled(connectionProvider);
+        if(bs.getPoolMinIdle() > 0){
+            try {
+                jedisPooled.getPool().preparePool(); // open minIdle connections now instead of during the test
+            }catch(Exception e){
+                e.printStackTrace();
+            }
+        }
         this.unifiedJedis = null;
     }
 }
