@@ -142,6 +142,13 @@ public class JedisConnectionHelper {
                 int argIndex = argList.indexOf("--maxconnections");
                 settings2.setMaxConnections(Integer.parseInt(argList.get(argIndex+1)));
             }
+            // both endpoints share the same TLS settings
+            settings2.setUseSSL(settings.isUseSSL());
+            settings2.setInsecure(settings.isInsecure());
+            settings2.setCaCertPath(settings.getCaCertPath());
+            settings2.setCaCertPassword(settings.getCaCertPassword());
+            settings2.setUserCertPath(settings.getUserCertPath());
+            settings2.setUserCertPassword(settings.getUserCertPassword());
             settings2.setTestOnBorrow(true);
             settings2.setConnectionTimeoutMillis(120000);
             settings2.setNumberOfMinutesForWaitDuration(1);
@@ -287,18 +294,39 @@ public class JedisConnectionHelper {
         return sslContext.getSocketFactory();
     }
 
+    // auth and TLS settings shared by the single-endpoint and failover connections
+    private static DefaultJedisClientConfig.Builder clientConfigBuilder(JedisConnectionHelperSettings bs){
+        DefaultJedisClientConfig.Builder builder = DefaultJedisClientConfig.builder().user(bs.getUserName());
+        if(bs.isUsePassword()){
+            builder.password(bs.getPassword());
+        }
+        if(bs.isUseSSL()){ // manage client-side certificates to allow SSL handshake for connections
+            SSLSocketFactory sslFactory = null;
+            try{
+                if(bs.isInsecure()){
+                    sslFactory = createInsecureSslSocketFactory(bs.getUserCertPath(), bs.getUserCertPassword());
+                }else {
+                    sslFactory = createSslSocketFactory(
+                            bs.getCaCertPath(),
+                            bs.getCaCertPassword(), // use the password you specified for keytool command
+                            bs.getUserCertPath(),
+                            bs.getUserCertPassword() // use the password you specified for openssl command
+                    );
+                }
+            }catch(Throwable sslStuff){
+                sslStuff.printStackTrace();
+                System.exit(1);
+            }
+            builder.sslSocketFactory(sslFactory) // key/trust details
+                    .ssl(true);
+        }
+        return builder;
+    }
+
     public JedisConnectionHelper(JedisConnectionHelperSettings bs, JedisConnectionHelperSettings bs2){
         System.out.println("Creating JedisConnectionHelper for failover with "+bs+" \nand\n "+bs2);
-        // no SSL yet
-        JedisClientConfig config = null;
-        JedisClientConfig config2 = null;
-        if(bs.isUsePassword()){
-            config = DefaultJedisClientConfig.builder().user(bs.getUserName()).password(bs.getPassword()).build();
-            config2 = DefaultJedisClientConfig.builder().user(bs2.getUserName()).password(bs2.getPassword()).build();
-        }else{
-            config = DefaultJedisClientConfig.builder().user(bs.getUserName()).build();
-            config2 = DefaultJedisClientConfig.builder().user(bs2.getUserName()).build();
-        }
+        JedisClientConfig config = clientConfigBuilder(bs).build();
+        JedisClientConfig config2 = clientConfigBuilder(bs2).build();
         redis.clients.jedis.MultiClusterClientConfig.ClusterConfig[] clientConfigs = new redis.clients.jedis.MultiClusterClientConfig.ClusterConfig[2];
         clientConfigs[0] = new redis.clients.jedis.MultiClusterClientConfig.ClusterConfig(new HostAndPort(bs.getRedisHost(), bs.getRedisPort()), config);
         clientConfigs[1] = new redis.clients.jedis.MultiClusterClientConfig.ClusterConfig(new HostAndPort(bs2.getRedisHost(), bs2.getRedisPort()), config2);
@@ -324,44 +352,12 @@ public class JedisConnectionHelper {
 
     public JedisConnectionHelper(JedisConnectionHelperSettings bs){
         System.out.println("Creating JedisConnectionHelper with "+bs);
-        URI uri = buildURI(bs.getRedisHost(), bs.getRedisPort(), bs.getUserName(),bs.getPassword());
-        HostAndPort address = new HostAndPort(uri.getHost(), uri.getPort());
-        JedisClientConfig clientConfig = null;
+        HostAndPort address = new HostAndPort(bs.getRedisHost(), bs.getRedisPort());
         if(bs.isUsePassword()){
-            String user = uri.getAuthority().split(":")[0];
-            String password = uri.getAuthority().split(":")[1];
-            password = password.split("@")[0];
-            System.out.println("\n\nUsing user: "+user+" / password l!3*^rs@"+password);
-            clientConfig = DefaultJedisClientConfig.builder().user(user).password(password)
-                    .connectionTimeoutMillis(bs.getConnectionTimeoutMillis()).socketTimeoutMillis(bs.getRequestTimeoutMillis()).build(); // timeout and client settings
-
+            System.out.println("\n\nUsing user: "+bs.getUserName()+" / password l!3*^rs@"+bs.getPassword());
         }
-        else {
-            clientConfig = DefaultJedisClientConfig.builder()
-                    .connectionTimeoutMillis(bs.getConnectionTimeoutMillis()).socketTimeoutMillis(bs.getRequestTimeoutMillis()).build(); // timeout and client settings
-        }
-        if(bs.isUseSSL()){ // manage client-side certificates to allow SSL handshake for connections
-            SSLSocketFactory sslFactory = null;
-            try{
-                if(bs.isInsecure()){
-                    sslFactory = createInsecureSslSocketFactory(bs.getUserCertPath(), bs.getUserCertPassword());
-                }else {
-                    sslFactory = createSslSocketFactory(
-                            bs.getCaCertPath(),
-                            bs.getCaCertPassword(), // use the password you specified for keytool command
-                            bs.getUserCertPath(),
-                            bs.getUserCertPassword() // use the password you specified for openssl command
-                    );
-                }
-            }catch(Throwable sslStuff){
-                sslStuff.printStackTrace();
-                System.exit(1);
-            }
-            clientConfig = DefaultJedisClientConfig.builder().user(bs.getUserName()).password(bs.getPassword())
-                    .connectionTimeoutMillis(bs.getConnectionTimeoutMillis()).socketTimeoutMillis(bs.getRequestTimeoutMillis())
-                    .sslSocketFactory(sslFactory) // key/trust details
-                    .ssl(true).build();
-        }
+        JedisClientConfig clientConfig = clientConfigBuilder(bs)
+                .connectionTimeoutMillis(bs.getConnectionTimeoutMillis()).socketTimeoutMillis(bs.getRequestTimeoutMillis()).build(); // timeout and client settings
         GenericObjectPoolConfig<Connection> poolConfig = new ConnectionPoolConfig();
         poolConfig.setMaxIdle(bs.getPoolMaxIdle());
         poolConfig.setMaxTotal(bs.getMaxConnections());

@@ -297,7 +297,6 @@ mvn compile exec:java -Dexec.cleanupDaemonThreads=false -Dexec.args="--host sear
 Like ```redis-cli --insecure```, adding the ```--insecure``` flag (no value needed) alongside ```--usessl true``` makes the client trust any server certificate and skip hostname checks. This is useful for self-signed certificates in test environments - do not use it in production.
 * ```--cacertpath``` and ```--cacertpassword``` are ignored when ```--insecure``` is set
 * a client certificate is still presented if the ```--usercertpath``` keystore file exists (```--usercertpass``` is its password); otherwise the connection is made without one
-* ```--insecure``` does not apply to ```--failover``` connections (which do not use TLS)
 ```
 mvn compile exec:java -Dexec.cleanupDaemonThreads=false -Dexec.args="--host myredis.example.com --port 10000 --password mypassword --usessl true --insecure --idxname idx_eventjson --querycountperthread 100 --limitsize 500 --numberofthreads 20 --pausebetweenthreads 50 --querystringspropfilename idx_eventjsonQueryStrings.properties --simplereturnfieldspropfilename idx_eventjsonSimpleReturnFields.properties --aliasedreturnfieldspropfilename idx_eventjsonAliasedReturnFields.properties"
 ```
@@ -308,8 +307,8 @@ Adding ```--failover true``` connects to two databases (for example two Active-A
 * ```--host``` / ```--port``` / ```--user``` / ```--password``` - the first database
 * ```--host2``` / ```--port2``` / ```--user2``` / ```--password2``` - the second database (```--port2``` defaults to 6379 and ```--user2``` to ```default```, so set them explicitly)
 * ```--maxconnections``` and ```--maxidleconnections``` apply to both
-* the test starts against the second database (```--host2```) and fails over to the first
-* TLS is not supported in failover mode: ```--usessl```, ```--insecure``` and the certificate arguments are ignored
+* the test starts against the first database (```--host```) and fails over to the second; the command that hits the failure gets an error, later commands go to the other database
+* TLS settings (```--usessl```, ```--insecure``` and the certificate arguments) apply to both databases
 * failover is not load balancing; to spread load across several databases, run one instance of this program per database
 ```
 mvn compile exec:java -Dexec.cleanupDaemonThreads=false -Dexec.args="--failover true --host redis-a.example.com --port 12000 --password mypassword --host2 redis-b.example.com --port2 12000 --password2 mypassword --idxname idxa_zew_events --querycountperthread 100 --limitsize 100 --numberofthreads 10 --pausebetweenthreads 50 --maxconnections 10"
